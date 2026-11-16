@@ -28,7 +28,7 @@ CrossApp/
         ProductJsonImporter.cs  той самий ImportResult на System.Text.Json
         MixedCsvImporter.cs     різнорідні рядки за префіксом типу P / C
       Domain/               сутності з поведінкою та інваріантами (тиждень 4)
-        Order.cs            замовлення: Create, AddLine, Confirm, Cancel, ToDto/FromDto
+        Order.cs            замовлення: Create, AddLine, Confirm, Cancel, Revise (тиждень 10), ToDto/FromDto
         OrderLine.cs        рядок замовлення; створює і змінює лише Order
         OrderStatus.cs      Draft / Confirmed / Cancelled
         Product.cs          товар каталогу: Create, ChangePrice, ToDto/FromDto
@@ -40,11 +40,14 @@ CrossApp/
         INotificationSink.cs    одержувач сповіщень через конструктор (тиждень 6, додатково)
         IOrderImporter.cs       асинхронний контракт імпорту: LoadAsync(path, ct) (тиждень 8)
         IOrderStreamImporter.cs потоковий імпорт: IAsyncEnumerable<Order> (тиждень 8, додатково)
+        IAsyncOrderStore.cs     асинхронний контракт сховища для Api: QueryAsync / GetByIdAsync / … (тиждень 10)
+        OrderPageQuery.cs       сторінка + пошук над IQueryable, PagedResult<T> (тиждень 10, додатково)
       Storage/              реалізації сховищ (тиждень 5)
         InMemoryOrderStore.cs   словник у пам'яті, початкові дані через конструктор
         FileOrderStore.cs       кеш + JSON-файл, запис після кожної зміни; шлях — з конфігурації (тиждень 9)
         OrderJsonFile.cs        формат файлу колекції: camelCase, кирилиця без \uXXXX, атомарний запис (тиждень 9)
         CachingOrderStore.cs    декоратор над будь-яким IOrderStore (додаткове завдання)
+        SynchronizedOrderStore.cs  IOrderStore → IAsyncOrderStore: SemaphoreSlim, копії замовлень (тиждень 10)
         JsonOrderImporter.cs    async-читання JSON: FileStream(useAsync), DeserializeAsync (тиждень 8)
         ProgressReadStream.cs   відсоток прочитаного файлу для IProgress<int> (тиждень 8, додатково)
       Events/               дані доменних подій (тиждень 6)
@@ -86,6 +89,17 @@ CrossApp/
       BenchmarkScenario.cs  Stopwatch на 100 000 записів (report-bench, додатково)
       ImportCommand.cs      підкоманда import-orders: режими, таймаут, великий файл (тиждень 8)
       ConsoleProgress.cs    IProgress<int> → смуга відсотків у консолі (тиждень 8, додатково)
+    Api/                    Minimal API (net10.0), друга точка входу поруч із Cli (тиждень 10)
+      Api.csproj            Web SDK; ProjectReference на Core; OpenApi, Scalar.AspNetCore, FluentValidation
+      Program.cs            composition root: DI, ProblemDetails, обробники винятків, OpenAPI/Scalar у Development
+      OrderStorage.cs       реєстрація IAsyncOrderStore (Singleton) за Storage:Provider = Memory | File
+      Contracts/            HTTP-контракт: OrderResponse, SaveOrderRequest, ListOrdersQuery, PagedResponse<T>
+      Validation/           FluentValidation-валідатори + ValidationFilter<T> (AddEndpointFilter)
+      Errors/               IExceptionHandler: 400 (тіло не розібралося), 409 (DomainException), 500 без деталей
+      Endpoints/OrderEndpoints.cs  MapGroup("/api/orders"): GET, GET {id}, GET {id}/total, POST, PUT, DELETE, confirm, cancel
+      Properties/launchSettings.json  профіль http: порт 5080, Development
+      appsettings.json      Storage, Orders:Currency; appsettings.Development.json — Storage:Seed = true
+      Api.http              сценарій create → read → update → 400 → 409 → delete → 404
   tests/
     Core.Tests/             xUnit (net10.0), посилається лише на Core (тиждень 8)
       TestData.cs           фіксований набір замовлень і FakeTimeProvider
@@ -95,6 +109,10 @@ CrossApp/
       ImportTests.cs        async-імпорт, скасування, потік, таймаут, прогрес
       StorageOptionsTests.cs    побудова шляху до файлу даних (тиждень 9)
       FileOrderStoreTests.cs    формат файлу, кирилиця, атомарний запис, зіпсований JSON (тиждень 9)
+      AsyncOrderStoreTests.cs   паралельні AddAsync, копії, скасування, сторінки, Order.Revise (тиждень 10)
+    Api.Tests/              інтеграційні тести на WebApplicationFactory<Program> (тиждень 10, додатково)
+      ApiFactory.cs         Api в пам'яті, порожнє сховище замість демо-даних
+      OrderEndpointsTests.cs    201 + Location, CRUD → 404, 400 / 409 / 415 / 500, OpenAPI лише в Development
   data/
     sample.csv              13 рядків даних, з них 3 навмисно пошкоджені
     sample.json             той самий домен у JSON (додаткове завдання)
@@ -104,7 +122,7 @@ CrossApp/
     orders-broken.json      запис 3 з нульовою кількістю — «Дані відхилено» (тиждень 8)
 ```
 
-Напрямок залежності односторонній: **Cli → Core**. Core не знає про Cli, тому
+Напрямок залежності односторонній: **Cli → Core**, **Api → Core**. Core не знає про Cli, тому
 його згодом можна буде підключити до проєктів `Api` (тиждень 10) і Blazor-клієнта
 (тиждень 12). Правило «жодної бізнес-логіки в Program.cs» діє з цієї лабораторної.
 
@@ -1483,6 +1501,145 @@ overwrite: true)` — збій посеред запису псує лише `.t
 Зіпсований JSON чи запис, що порушує інваріанти, дає «Дані відхилено: Файл …, запис N: …»
 і код виходу 1 замість стека виклику.
 
+## Minimal API: CRUD над Core, валідація, OpenAPI (лабораторна 10)
+
+```bash
+dotnet run --project src/Api                                   # профіль http: http://localhost:5080, Development
+dotnet run --project src/Api --urls http://localhost:5080      # те саме явно (без launchSettings — Production)
+open http://localhost:5080/scalar/v1                           # Scalar UI;  документ: /openapi/v1.json
+dotnet test                                                    # Core.Tests 48 + Api.Tests 18
+```
+
+Порт **5080** зафіксовано у `src/Api/Properties/launchSettings.json` (профіль `http`). Якщо порт
+зайнятий («Address already in use»): `lsof -ti tcp:5080 | xargs kill`. У Development сховище
+наповнюється 20 демо-замовленнями (`Storage:Seed`), щоб Scalar і пагінацію було на чому показати;
+у Production — порожнє. `Storage:Provider=File` вмикає `FileOrderStore` тижня 9
+(`bin/…/data/orders-api.json`): `dotnet run --project src/Api -- --Storage:Provider=File`.
+
+### Маршрути
+
+| Метод | Шлях | Тіло | Коди відповідей |
+|---|---|---|---|
+| GET | `/api/orders?page=1&pageSize=20&search=…` | — | 200 `{items,total,page,pageSize}`; 400 (page < 1, pageSize ∉ 1..100) |
+| GET | `/api/orders/{id}` | — | 200 `OrderResponse`; 404 |
+| GET | `/api/orders/{id}/total` | — | 200 `{id,linesCount,total,currency}`; 404 |
+| POST | `/api/orders` | `SaveOrderRequest` | 201 + `Location: /api/orders/{id}`; 400; 415 (без `Content-Type: application/json`) |
+| PUT | `/api/orders/{id}` | `SaveOrderRequest` | 200 `OrderResponse`; 400; 404; 409 (не чернетка) |
+| DELETE | `/api/orders/{id}` | — | 204; 404 |
+| POST | `/api/orders/{id}/confirm` | — | 200; 404; 409 (вже підтверджене, порожнє, скасоване) |
+| POST | `/api/orders/{id}/cancel` | — | 200; 404; 409 (вже скасоване) |
+| GET | `/health` | — | 200 `{"status":"ok"}` (не в OpenAPI) |
+
+Будь-який необроблений виняток — 500 `ProblemDetails` без типу винятку, стека і шляхів; деталі — лише в журналі сервера.
+
+### Контракт JSON
+
+```json
+// SaveOrderRequest (POST, PUT): createdAt необов'язковий
+{ "customer": "C-001", "createdAt": "2026-11-16T10:00:00",
+  "lines": [ { "productId": "P-001", "productName": "Ноутбук", "unitPrice": 24999, "quantity": 1 } ] }
+
+// OrderResponse
+{ "id": "O-A330E660", "customer": "C-001", "createdAt": "2026-11-16T20:22:20.89", "status": "Draft",
+  "lines": [ { "productId": "P-001", "productName": "Ноутбук", "unitPrice": 24999, "quantity": 1, "lineTotal": 24999 } ],
+  "total": 24999 }
+```
+
+Правила `SaveOrderRequest`: `customer` — обов'язковий, до 50 символів, літери/цифри/дефіс;
+`lines` — від 1 до 100 рядків (**порожнім бути не може** — правило варіанта); у рядку `productId` —
+до 20 символів, `productName` — до 200, `unitPrice` > 0, `quantity` від 1 до 10 000; `createdAt` — не в
+майбутньому. Порушення → 400 з ключами `Customer`, `Lines`, `Lines[0].Quantity` тощо.
+
+### curl
+
+```bash
+curl -i -X POST http://localhost:5080/api/orders -H "Content-Type: application/json" \
+  -d '{"customer":"C-001","lines":[{"productId":"P-001","productName":"Ноутбук Lenovo IdeaPad 15","unitPrice":24999,"quantity":1}]}'
+# HTTP/1.1 201 Created
+# Location: /api/orders/O-A330E660
+# {"id":"O-A330E660","customer":"C-001",…,"status":"Draft",…,"total":24999}
+
+curl -i http://localhost:5080/api/orders/O-A330E660                 # 200
+curl -i http://localhost:5080/api/orders/O-A330E660/total           # {"id":…,"linesCount":1,"total":24999,"currency":"UAH"}
+curl -i -X PUT http://localhost:5080/api/orders/O-A330E660 -H "Content-Type: application/json" \
+  -d '{"customer":"C-001","lines":[{"productId":"P-001","productName":"Ноутбук","unitPrice":24999,"quantity":2}]}'   # 200
+curl -i -X PUT http://localhost:5080/api/orders/O-A330E660 -H "Content-Type: application/json" \
+  -d '{"customer":"","lines":[{"productId":"P-001","productName":"","unitPrice":0,"quantity":-1}]}'                   # 400
+curl -i -X POST http://localhost:5080/api/orders/O-A330E660/confirm  # 200, повторно — 409
+curl -i -X DELETE http://localhost:5080/api/orders/O-A330E660        # 204
+curl -i http://localhost:5080/api/orders/O-A330E660                 # 404
+curl -s -G http://localhost:5080/api/orders --data-urlencode "search=ноутбук" --data-urlencode "pageSize=2"
+```
+
+Відповідь 400 (порожні клієнт і назва):
+
+```json
+{ "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+  "title": "One or more validation errors occurred.", "status": 400,
+  "errors": { "Customer": ["Клієнт обов'язковий."],
+              "Lines[0].ProductName": ["Назва товару обов'язкова."],
+              "Lines[0].UnitPrice": ["Ціна має бути додатною."],
+              "Lines[0].Quantity": ["Кількість має бути більшою за нуль."] },
+  "traceId": "00-…" }
+```
+
+`"quantity":"abc"` і порожнє тіло — теж 400 (`BadRequestExceptionHandler`), ключ помилки — шлях
+у JSON: `"errors": { "$.lines[0].quantity": ["Значення має неправильний тип або формат."] }`.
+409: `{"title":"Конфлікт із поточним станом замовлення.","status":409,"detail":"Замовлення O-… вже підтверджено"}`.
+
+### Чому DTO окремо від сутності
+
+`Order` має приватні сетери, обчислювану `Total`, інваріанти і методи переходу станів — це модель
+поведінки, а не формат обміну. `OrderResponse` / `SaveOrderRequest` фіксують для curl, Scalar і
+Blazor стабільні назви полів (`customer`, `createdAt`, `lines`), тож перейменування властивості
+сутності чи заміна сховища на EF Core не змінять JSON. Вхідний DTO не містить `id`, `status` і `total` —
+клієнт фізично не може їх нав'язати (захист від over-posting).
+
+### Життєві цикли в DI
+
+| Сервіс | Час життя | Чому |
+|---|---|---|
+| `IAsyncOrderStore` → `SynchronizedOrderStore` | Singleton | дані в пам'яті мають жити між запитами; один екземпляр на всі потоки — тому `SemaphoreSlim` і копії замовлень |
+| `IValidator<SaveOrderRequest>`, `IValidator<ListOrdersQuery>` | Singleton | валідатори без стану, правила будуються один раз |
+| `TimeProvider` | Singleton (`TimeProvider.System`) | системний годинник; у тестах підміняється |
+| `IOptions<OrdersOptions>` | Singleton | налаштування `Orders:Currency` |
+| `ValidationFilter<T>` | створюється на кінцеву точку | отримує валідатор із DI через конструктор |
+
+Scoped з'явиться на тижні 11: `DbContext` не потокобезпечний і має жити рівно один HTTP-запит, тож
+`EfOrderStore` буде Scoped. Singleton не може залежати від Scoped (captive dependency).
+
+### Додаткові завдання
+
+1. **Пагінація.** `GET /api/orders?page=&pageSize=&search=` → `{ items, total, page, pageSize }`.
+   Запит — `OrderPageQuery.Apply(IQueryable<Order>)` у Core: фільтр, стабільне сортування (новіші
+   спершу, далі за id), `Skip/Take`. Межі перевіряє `ListOrdersQueryValidator`.
+2. **FluentValidation + AddEndpointFilter.** `ValidationFilter<T>` знаходить аргумент типу `T`,
+   викликає `IValidator<T>` з DI і повертає `TypedResults.ValidationProblem` до виклику обробника.
+3. **DomainException → 409.** `DomainExceptionHandler : IExceptionHandler`; домен кидає виняток
+   (`Order.Revise` для не-чернетки, повторний `Confirm`), Api лише перекладає його в HTTP.
+4. **Інтеграційні тести.** `tests/Api.Tests` на `WebApplicationFactory<Program>`: POST → 201,
+   GET за `Location` → 200; повний CRUD → 404; 400 / 409 / 415 / 500 без деталей; OpenAPI/Scalar
+   200 у Development і 404 у Production.
+
+### Самоперевірка
+
+| Перевірка | Результат |
+|---|---|
+| Scalar `/scalar/v1`, документ `/openapi/v1.json` | 8 операцій `/api/orders…`, коди 200/201/204/400/404/409 |
+| Цикл create → read → update → delete → read | 201 → 200 → 200 → 204 → 404 |
+| Порожнє тіло, `"quantity":"abc"`, `page=abc` | 400, не 500 |
+| Слово `Exception`, шляхи з диска у відповідях | відсутні (тест `UnexpectedError_Returns500_WithoutDetails`) |
+| `grep -rn AspNetCore src/Core` | порожньо — Core без ASP.NET |
+| Production: `/openapi/v1.json`, `/scalar/v1` | 404 |
+| `dotnet build` / `dotnet test` | 0 Warning(s) / 48 + 18 passed |
+
+### Що зміниться на тижні 11 (EF Core)
+
+`IAsyncOrderStore` отримає реалізацію `EfOrderStore` поверх `DbContext` (`FindAsync`, `ToListAsync`,
+`SaveChangesAsync`), `OrderPageQuery.Apply` отримає `DbSet<Order>` замість `List().AsQueryable()` і
+перетвориться на SQL. В `OrderStorage` — `AddDbContext` і `AddScoped<IAsyncOrderStore, EfOrderStore>`,
+рядок підключення — з конфігурації тижня 9. Маршрути, DTO, валідація і коди відповідей не зміняться.
+
 ## Предметна область
 
 **Замовлення** — оформлення замовлень клієнтів і підрахунок їхніх сум.
@@ -1971,6 +2128,11 @@ git log --oneline -1
 
 
 rm -rf src/Cli/bin/Debug/net10.0/data
+rm -rf bin/Debug/net10.0/data
+rm -rf /Users/admin/LNU/lab_KPP/CrossApp/src/Cli/bin/Debug/net10.0/data
+dotnet run --project /Users/admin/LNU/lab_KPP/CrossApp/src/Cli -- import
+
+dotnet run --project /Users/admin/LNU/lab_KPP/CrossApp/src/Cli -- export
 
 dotnet run --project src/Cli -- import
 
@@ -1979,3 +2141,5 @@ dotnet run --project src/Cli -- import --sample
 cd src/Cli && dotnet run -- export
 
 cd /tmp && dotnet run --project /Users/admin/LNU/lab_KPP/CrossApp/src/Cli -- export
+
+cd /Users/admin/LNU/lab_KPP/CrossApp/src/Cli && dotnet run -- export

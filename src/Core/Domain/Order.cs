@@ -69,6 +69,24 @@ public sealed class Order
         AddLine(product.Id, product.Name, product.Price, quantity);
     }
 
+    /// <summary>
+    /// Нова версія цього замовлення з тим самим номером (PUT в Api, лабораторна 10). Поточний
+    /// об'єкт не змінюється: створюється інший, валідний з нуля, через ті самі Create і AddLine.
+    /// Бізнес-правило варіанта: змінювати можна лише чернетку — підтверджене чи скасоване
+    /// замовлення дає <see cref="DomainException"/>, яку Api перетворює на 409 Conflict.
+    /// </summary>
+    public Order Revise(string customerId, DateTime createdOn, IEnumerable<OrderLineDto> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        EnsureDraft("змінювати замовлення");
+
+        Order revised = Create(Id, customerId, createdOn);
+        foreach (OrderLineDto line in lines)
+            revised.AddLine(line.ProductId, line.ProductName, line.UnitPrice, line.Quantity);
+
+        return revised;
+    }
+
     public void Confirm()
     {
         EnsureCanMoveTo(OrderStatus.Confirmed);
