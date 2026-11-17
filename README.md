@@ -2143,3 +2143,20 @@ cd src/Cli && dotnet run -- export
 cd /tmp && dotnet run --project /Users/admin/LNU/lab_KPP/CrossApp/src/Cli -- export
 
 cd /Users/admin/LNU/lab_KPP/CrossApp/src/Cli && dotnet run -- export
+
+
+
+dotnet test
+dotnet run --project src/Cli -- report-top
+git branch --show-current && git log --oneline -1
+
+dotnet test tests/Api.Tests --filter UnexpectedError_Returns500_WithoutDetails
+
+{
+  "customer": "C-001",
+  "lines": [
+    { "productId": "P-001", "productName": "Ноутбук Lenovo", "unitPrice": 24999, "quantity": 1 }
+  ]
+}
+
+git branch --show-current && git log --oneline -1
