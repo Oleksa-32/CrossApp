@@ -65,6 +65,44 @@ public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails
 }
 
 /// <summary>
+/// Лабораторна 11: порушення UNIQUE / PRIMARY KEY у SQLite (SQLITE_CONSTRAINT = 19) — це конфлікт
+/// із даними, що вже є в базі, а не збій сервера: 409 замість 500 з текстом «UNIQUE constraint failed».
+/// Виняток шукається по ланцюжку InnerException: EfOrderStore загортає DbUpdateException в
+/// InvalidOperationException за контрактом IAsyncOrderStore. Назви таблиць і SQL клієнт не бачить.
+/// </summary>
+public sealed class UniqueConstraintExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
+{
+    public async ValueTask<bool> TryHandleAsync(HttpContext http, Exception exception, CancellationToken ct)
+    {
+        if (!IsUniqueViolation(exception))
+            return false;
+
+        http.Response.StatusCode = StatusCodes.Status409Conflict;
+        return await problemDetails.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = http,
+            ProblemDetails = new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "Запис з таким ключем уже існує.",
+                Detail = "Дані конфліктують із наявним записом у базі. Оновіть дані й повторіть запит."
+            }
+        });
+    }
+
+    private static bool IsUniqueViolation(Exception? exception)
+    {
+        for (; exception is not null; exception = exception.InnerException)
+        {
+            if (exception is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19, SqliteExtendedErrorCode: 1555 or 2067 })
+                return true;
+        }
+
+        return false;
+    }
+}
+
+/// <summary>
 /// Усе інше — 500 без жодних деталей: ні типу винятку, ні стека, ні шляхів з диска (завдання 7).
 /// Подробиці потрапляють лише в журнал сервера; клієнт отримує traceId, за яким їх знайти.
 /// </summary>

@@ -89,16 +89,27 @@ CrossApp/
       BenchmarkScenario.cs  Stopwatch на 100 000 записів (report-bench, додатково)
       ImportCommand.cs      підкоманда import-orders: режими, таймаут, великий файл (тиждень 8)
       ConsoleProgress.cs    IProgress<int> → смуга відсотків у консолі (тиждень 8, додатково)
+    Infrastructure/         EF Core + SQLite (net10.0, тиждень 11): Core → Infrastructure, а не навпаки
+      Infrastructure.csproj ProjectReference на Core; Microsoft.EntityFrameworkCore.Sqlite, .Design
+      Persistence/
+        OrderRow.cs         моделі зберігання OrderRow 1:N OrderLineRow (не доменні сутності)
+        AppDbContext.cs     DbSet-и + Fluent API: ключі, довжини, FK, Cascade, унікальний індекс, CHECK
+        SqliteConnectionStrings.cs  ConnectionStrings:AppDb → абсолютний шлях від ContentRootPath
+        SqliteUnicodeFunctions.cs   upper() з Unicode для пошуку кирилицею без урахування регістру
+      EfOrderStore.cs       IAsyncOrderStore на EF: AsNoTracking для читання, SaveChangesAsync для запису,
+                            Row → Order лише через Order.Create / AddLine / Confirm / Cancel
+      Migrations/           InitialCreate + AppDbContextModelSnapshot — у git
     Api/                    Minimal API (net10.0), друга точка входу поруч із Cli (тиждень 10)
-      Api.csproj            Web SDK; ProjectReference на Core; OpenApi, Scalar.AspNetCore, FluentValidation
-      Program.cs            composition root: DI, ProblemDetails, обробники винятків, OpenAPI/Scalar у Development
-      OrderStorage.cs       реєстрація IAsyncOrderStore (Singleton) за Storage:Provider = Memory | File
+      Api.csproj            Web SDK; ProjectReference на Core і Infrastructure; OpenApi, Scalar, FluentValidation, EF Design
+      Program.cs            composition root: AddDbContext + AddScoped<IAsyncOrderStore, EfOrderStore>, Migrate у Development,
+                            ProblemDetails, обробники винятків, OpenAPI/Scalar у Development
+      data/app.db           файл SQLite (створюється міграцією; у .gitignore)
       Contracts/            HTTP-контракт: OrderResponse, SaveOrderRequest, ListOrdersQuery, PagedResponse<T>
       Validation/           FluentValidation-валідатори + ValidationFilter<T> (AddEndpointFilter)
-      Errors/               IExceptionHandler: 400 (тіло не розібралося), 409 (DomainException), 500 без деталей
+      Errors/               IExceptionHandler: 400 (тіло не розібралося), 409 (DomainException, UNIQUE у БД), 500 без деталей
       Endpoints/OrderEndpoints.cs  MapGroup("/api/orders"): GET, GET {id}, GET {id}/total, POST, PUT, DELETE, confirm, cancel
       Properties/launchSettings.json  профіль http: порт 5080, Development
-      appsettings.json      Storage, Orders:Currency; appsettings.Development.json — Storage:Seed = true
+      appsettings.json      ConnectionStrings:AppDb, Orders:Currency; appsettings.Development.json — SQL у журналі
       Api.http              сценарій create → read → update → 400 → 409 → delete → 404
   tests/
     Core.Tests/             xUnit (net10.0), посилається лише на Core (тиждень 8)
@@ -111,8 +122,13 @@ CrossApp/
       FileOrderStoreTests.cs    формат файлу, кирилиця, атомарний запис, зіпсований JSON (тиждень 9)
       AsyncOrderStoreTests.cs   паралельні AddAsync, копії, скасування, сторінки, Order.Revise (тиждень 10)
     Api.Tests/              інтеграційні тести на WebApplicationFactory<Program> (тиждень 10, додатково)
-      ApiFactory.cs         Api в пам'яті, порожнє сховище замість демо-даних
-      OrderEndpointsTests.cs    201 + Location, CRUD → 404, 400 / 409 / 415 / 500, OpenAPI лише в Development
+      ApiFactory.cs         Api в пам'яті процесу, власний тимчасовий файл SQLite на кожну фабрику (тиждень 11)
+      OrderEndpointsTests.cs    201 + Location, CRUD → 404, 400 / 409 / 415 / 500, OpenAPI лише в Development,
+                                дані після «перезапуску» Api, UNIQUE → 409
+    Infrastructure.Tests/   xUnit на справжній SQLite (тиждень 11)
+      EfOrderStoreTests.cs  міграції = модель, мапінг Row ↔ Order, статус рядком, дубль id, оновлення рядків,
+                            каскадне видалення, пошук кирилицею, стабільні сторінки
+      SqliteConnectionStringsTests.cs  відносний шлях від ContentRootPath, створення каталогу, :memory:
   data/
     sample.csv              13 рядків даних, з них 3 навмисно пошкоджені
     sample.json             той самий домен у JSON (додаткове завдання)
@@ -122,7 +138,8 @@ CrossApp/
     orders-broken.json      запис 3 з нульовою кількістю — «Дані відхилено» (тиждень 8)
 ```
 
-Напрямок залежності односторонній: **Cli → Core**, **Api → Core**. Core не знає про Cli, тому
+Напрямок залежності односторонній: **Cli → Core**, **Api → Core**, **Api → Infrastructure → Core**
+(тиждень 11): Core не містить жодного пакета EF Core, Infrastructure реалізує інтерфейси з Core. Core не знає про Cli, тому
 його згодом можна буде підключити до проєктів `Api` (тиждень 10) і Blazor-клієнта
 (тиждень 12). Правило «жодної бізнес-логіки в Program.cs» діє з цієї лабораторної.
 
@@ -1507,14 +1524,12 @@ overwrite: true)` — збій посеред запису псує лише `.t
 dotnet run --project src/Api                                   # профіль http: http://localhost:5080, Development
 dotnet run --project src/Api --urls http://localhost:5080      # те саме явно (без launchSettings — Production)
 open http://localhost:5080/scalar/v1                           # Scalar UI;  документ: /openapi/v1.json
-dotnet test                                                    # Core.Tests 48 + Api.Tests 18
+dotnet test                                                    # Core.Tests 48 + Api.Tests 18 (на тижні 10)
 ```
 
 Порт **5080** зафіксовано у `src/Api/Properties/launchSettings.json` (профіль `http`). Якщо порт
-зайнятий («Address already in use»): `lsof -ti tcp:5080 | xargs kill`. У Development сховище
-наповнюється 20 демо-замовленнями (`Storage:Seed`), щоб Scalar і пагінацію було на чому показати;
-у Production — порожнє. `Storage:Provider=File` вмикає `FileOrderStore` тижня 9
-(`bin/…/data/orders-api.json`): `dotnet run --project src/Api -- --Storage:Provider=File`.
+зайнятий («Address already in use»): `lsof -ti tcp:5080 | xargs kill`. На тижні 10 сховище було в
+пам'яті (`Storage:Provider` / `Storage:Seed`); з тижня 11 це SQLite — див. розділ «EF Core + SQLite».
 
 ### Маршрути
 
@@ -1633,12 +1648,158 @@ Scoped з'явиться на тижні 11: `DbContext` не потокобез
 | Production: `/openapi/v1.json`, `/scalar/v1` | 404 |
 | `dotnet build` / `dotnet test` | 0 Warning(s) / 48 + 18 passed |
 
-### Що зміниться на тижні 11 (EF Core)
+### Що змінилося на тижні 11 (EF Core)
 
-`IAsyncOrderStore` отримає реалізацію `EfOrderStore` поверх `DbContext` (`FindAsync`, `ToListAsync`,
-`SaveChangesAsync`), `OrderPageQuery.Apply` отримає `DbSet<Order>` замість `List().AsQueryable()` і
-перетвориться на SQL. В `OrderStorage` — `AddDbContext` і `AddScoped<IAsyncOrderStore, EfOrderStore>`,
-рядок підключення — з конфігурації тижня 9. Маршрути, DTO, валідація і коди відповідей не зміняться.
+`IAsyncOrderStore` отримав реалізацію `EfOrderStore`, реєстрація — `AddDbContext` +
+`AddScoped<IAsyncOrderStore, EfOrderStore>` прямо в `Program.cs` (`OrderStorage.cs` видалено).
+Маршрути, DTO, валідація і коди відповідей не змінилися. Деталі — у наступному розділі.
+
+## EF Core + SQLite: міграції, зв'язок 1:N (лабораторна 11)
+
+Api зберігає замовлення у файлі SQLite `src/Api/data/app.db`: дані живуть між запусками, окремий
+сервер БД не потрібен, однаково працює на Windows / Linux / macOS. Рушій — пакет
+`Microsoft.EntityFrameworkCore.Sqlite`. Схема створюється **лише міграціями** з
+`src/Infrastructure/Migrations` (вони в git); сам файл `.db` у git не потрапляє.
+
+### Інструменти (один раз на машину)
+
+```bash
+dotnet tool install --global dotnet-ef --version "10.*"     # або: dotnet tool update --global dotnet-ef --version "10.*"
+dotnet ef --version                                          # 10.x; якщо command not found — додати ~/.dotnet/tools у PATH
+sqlite3 --version                                            # macOS — уже є; Linux: sudo apt install sqlite3; Windows: winget install SQLite.SQLite
+```
+
+### Команди міграцій (з кореня репозиторію)
+
+```bash
+dotnet ef migrations add InitialCreate --project src/Infrastructure --startup-project src/Api   # уже зроблено, у git
+dotnet ef database update            --project src/Infrastructure --startup-project src/Api   # створити/оновити БД
+dotnet ef migrations list            --project src/Infrastructure --startup-project src/Api   # які міграції є і які застосовано
+dotnet ef migrations script          --project src/Infrastructure --startup-project src/Api   # SQL для Production
+dotnet ef migrations remove          --project src/Infrastructure --startup-project src/Api   # прибрати останню незастосовану
+dotnet ef database drop              --project src/Infrastructure --startup-project src/Api   # видалити БД (запитає підтвердження)
+sqlite3 src/Api/data/app.db ".tables"            # OrderLines  Orders  __EFMigrationsHistory  __EFMigrationsLock
+sqlite3 -header -column src/Api/data/app.db "select * from Orders; select * from OrderLines;"
+```
+
+`--project` — де лежать `AppDbContext` і міграції (Infrastructure); `--startup-project` — звідки взяти
+конфігурацію і DI (Api). Пакет `Microsoft.EntityFrameworkCore.Design` доданий **в обидва** проєкти:
+у нього `PrivateAssets=all`, транзитивно в Api він не приходить. Наступна зміна схеми — нова
+міграція: `dotnet ef migrations add <Назва> …`, потім `database update`.
+
+У Development Api сам застосовує міграції під час старту (`Database.Migrate()` у `Program.cs`), тож
+`dotnet run --project src/Api` на чистій копії репозиторію створить `src/Api/data/app.db`. У Production —
+лише явним кроком (`database update`, `migrations script` або bundle).
+
+### Рядок підключення: `ConnectionStrings:AppDb`
+
+```json
+"ConnectionStrings": { "AppDb": "Data Source=data/app.db" }
+```
+
+Відносний шлях рахується від `ContentRootPath` (каталог `src/Api`), а не від поточного каталогу
+термінала, каталог `data/` створюється автоматично (`SqliteConnectionStrings.Resolve`). Тому
+`dotnet run` і `dotnet ef` з будь-якого місця працюють з одним і тим самим файлом — його повний шлях
+Api пише в журнал при старті: `База даних SQLite: …/src/Api/data/app.db`. Перевизначити:
+
+```bash
+ConnectionStrings__AppDb="Data Source=/tmp/orders.db" dotnet run --project src/Api      # змінна середовища
+dotnet run --project src/Api -- --ConnectionStrings:AppDb="Data Source=data/demo.db"     # аргумент
+```
+
+### Як скинути БД
+
+```bash
+rm -f src/Api/data/app.db src/Api/data/app.db-shm src/Api/data/app.db-wal
+dotnet ef database update --project src/Infrastructure --startup-project src/Api       # схема відтворюється з міграцій
+# або те саме однією командою: dotnet ef database drop -f … && dotnet ef database update …
+```
+
+### Схема
+
+| Таблиця | Стовпець | Тип SQLite | Обмеження |
+|---|---|---|---|
+| `Orders` | `Id` | TEXT(32) | **PK** |
+| | `CustomerId` | TEXT(50) | NOT NULL |
+| | `CreatedOn` | TEXT (DateTime) | NOT NULL |
+| | `Status` | TEXT(16) | NOT NULL; enum → рядок `Draft` / `Confirmed` / `Cancelled` |
+| `OrderLines` | `Id` | INTEGER | **PK** AUTOINCREMENT |
+| | `OrderId` | TEXT(32) | NOT NULL, **FK → Orders.Id ON DELETE CASCADE** |
+| | `LineNo` | INTEGER | NOT NULL; **UNIQUE (OrderId, LineNo)** — порядок рядків |
+| | `ProductId` | TEXT(32) | NOT NULL |
+| | `ProductName` | TEXT(200) | NOT NULL |
+| | `UnitPrice` | TEXT (decimal 18,2) | NOT NULL |
+| | `Quantity` | INTEGER | NOT NULL, `CHECK (Quantity > 0)` |
+
+Сума замовлення в БД не зберігається — її рахує домен з рядків (`Order.Total`). SQLite не має типу
+`decimal` і не перевіряє довжину `TEXT`: `HasMaxLength` / `HasPrecision` документують модель і
+знадобляться іншому провайдеру; справжні перевірки даних — в домені і FluentValidation.
+
+Фрагмент `Migrations/…_InitialCreate.cs` — дочірня таблиця:
+
+```csharp
+migrationBuilder.CreateTable(
+    name: "OrderLines",
+    columns: table => new
+    {
+        Id = table.Column<int>(type: "INTEGER", nullable: false).Annotation("Sqlite:Autoincrement", true),
+        OrderId = table.Column<string>(type: "TEXT", maxLength: 32, nullable: false),
+        LineNo = table.Column<int>(type: "INTEGER", nullable: false),
+        ProductId = table.Column<string>(type: "TEXT", maxLength: 32, nullable: false),
+        ProductName = table.Column<string>(type: "TEXT", maxLength: 200, nullable: false),
+        UnitPrice = table.Column<decimal>(type: "TEXT", precision: 18, scale: 2, nullable: false),
+        Quantity = table.Column<int>(type: "INTEGER", nullable: false)
+    },
+    constraints: table =>
+    {
+        table.PrimaryKey("PK_OrderLines", x => x.Id);
+        table.CheckConstraint("CK_OrderLines_Quantity", "\"Quantity\" > 0");
+        table.ForeignKey(name: "FK_OrderLines_Orders_OrderId", column: x => x.OrderId,
+            principalTable: "Orders", principalColumn: "Id", onDelete: ReferentialAction.Cascade);
+    });
+```
+
+### Persistence-моделі і мапінг
+
+`OrderRow` / `OrderLineRow` — моделі зберігання з публічними сетерами і навігаціями (`Lines`, `Order`);
+доменні `Order` / `OrderLine` не змінено і навігацій до них не додано. `EfOrderStore` перетворює:
+
+- **Row → Order** — лише через `Order.Create(...)`, `AddLine(...)` для кожного рядка за `LineNo`,
+  потім `Confirm()` / `Cancel()` за статусом. Зіпсований рядок у БД дасть виняток, а не невалідний об'єкт.
+- **Order → Row** — прості присвоєння полів; `LineNo` = позиція рядка в замовленні.
+
+Читання — `AsNoTracking()` (`QueryAsync`, `GetByIdAsync`): контекст нічого не відстежує, бо змін не буде.
+Запис — через відстежувані рядки і `SaveChangesAsync`: `UpdateAsync` оновлює наявні рядки на місці,
+додає нові і видаляє зайві; `RemoveAsync` видаляє лише `Orders`, рядки прибирає `ON DELETE CASCADE`.
+Пошук і пагінація виконуються в SQL (`WHERE … LIMIT … OFFSET`), у пам'ять приходить одна сторінка.
+Вбудована в SQLite `upper()` знає лише латиницю, тому `SqliteUnicodeFunctions` підміняє її .NET-версією
+при відкритті з'єднання — `search=мИшКа` знаходить «Мишка», як і на тижні 10.
+
+Дубль первинного ключа (`SQLITE_CONSTRAINT`, 19) → `InvalidOperationException` за контрактом
+`IAsyncOrderStore` → `UniqueConstraintExceptionHandler` → **409**, а не 500 з текстом «UNIQUE constraint failed».
+Номер замовлення в POST призначає сервер, тож повторний однаковий POST створює **друге** замовлення
+(POST не ідемпотентний), а не конфлікт.
+
+### Чому міграції, а не `EnsureCreated`
+
+`EnsureCreated` створює схему за поточною моделлю лише тоді, коли БД ще немає, і не залишає історії:
+після зміни моделі він нічого не оновить — тільки видалити базу разом із даними. Міграції — це
+версіонований код змін схеми (`Up` / `Down`), що лежить у git поруч із кодом моделі: на будь-якій
+машині й у Production `database update` доводить схему до потрібної версії, зберігаючи дані, а
+`__EFMigrationsHistory` пам'ятає, що вже застосовано. Змішувати не можна: база, створена `EnsureCreated`,
+не має історії, і перша ж міграція спробує створити таблиці повторно.
+
+### Самоперевірка
+
+| Перевірка | Результат |
+|---|---|
+| `grep EntityFramework src/Core/Core.csproj`, `dotnet list src/Core package` | порожньо — Core без EF |
+| `git status` після `database update` | `Migrations/` у git, `*.db`, `*.db-shm`, `*.db-wal` — ігноруються |
+| `rm src/Api/data/app.db*` → `database update` | `Applying migration '…_InitialCreate'`, три таблиці на місці |
+| POST → Ctrl+C → `dotnet run` → GET `/api/orders` | запис на місці (тест `Data_SurvivesApiRestart_OnTheSameDatabaseFile`) |
+| Повторний ключ у БД | 409 `ProblemDetails`, без «UNIQUE» у відповіді |
+| Маршрути тижня 10 | без змін: змінилась лише реєстрація в DI і конфігурація |
+| `dotnet build` / `dotnet test` | 0 Warning(s) / Core.Tests 48 + Infrastructure.Tests 11 + Api.Tests 20 |
 
 ## Предметна область
 

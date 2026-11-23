@@ -207,6 +207,35 @@ public sealed class OrderEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task Data_SurvivesApiRestart_OnTheSameDatabaseFile()
+    {
+        OrderResponse created = await CreateAsync();
+
+        // Новий хост Api над тим самим файлом SQLite — аналог Ctrl+C і повторного dotnet run.
+        using var restarted = new ApiFactory();
+        using var sameFile = restarted.WithWebHostBuilder(builder =>
+            builder.UseSetting("ConnectionStrings:AppDb", $"Data Source={_factory.DatabasePath}"));
+        using HttpClient client = sameFile.CreateClient();
+
+        OrderResponse? again = await client.GetFromJsonAsync<OrderResponse>($"{Route}/{created.Id}", Json);
+        Assert.Equal(created.Id, again?.Id);
+        Assert.Equal(created.Total, again?.Total);
+    }
+
+    [Fact]
+    public async Task UniqueViolationInDatabase_Returns409_NotRawSqliteError()
+    {
+        _factory.Store = new DuplicateKeyStore();
+
+        HttpResponseMessage response = await _client.PostAsJsonAsync(Route, ValidRequest());
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        string text = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("UNIQUE", text);
+        Assert.DoesNotContain("Orders", text);
+    }
+
+    [Fact]
     public async Task OpenApi_InDevelopment_DescribesAllRoutes()
     {
         string document = await _client.GetStringAsync("/openapi/v1.json");
@@ -244,5 +273,19 @@ public sealed class OrderEndpointsTests : IDisposable
         public Task AddAsync(Order item, CancellationToken ct = default) => throw Boom();
         public Task UpdateAsync(Order item, CancellationToken ct = default) => throw Boom();
         public Task<bool> RemoveAsync(string id, CancellationToken ct = default) => throw Boom();
+    }
+
+    /// <summary>Сховище, що на AddAsync поводиться як EfOrderStore при дублі ключа в SQLite.</summary>
+    private sealed class DuplicateKeyStore : IAsyncOrderStore
+    {
+        public Task<PagedResult<Order>> QueryAsync(OrderPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<Order?> GetByIdAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task UpdateAsync(Order item, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RemoveAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task AddAsync(Order item, CancellationToken ct = default) =>
+            throw new InvalidOperationException($"Замовлення з id={item.Id} уже існує.",
+                new Microsoft.EntityFrameworkCore.DbUpdateException("save failed",
+                    new Microsoft.Data.Sqlite.SqliteException("UNIQUE constraint failed: Orders.Id", 19, 1555)));
     }
 }

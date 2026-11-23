@@ -489,3 +489,10 @@ src/Cli/data/
 *.json.tmp
 # user-secrets живуть поза репозиторієм, але випадкова копія secrets.json сюди не потрапить
 secrets.json
+
+# Лабораторна 11: файл SQLite і його журнали (WAL / shared memory) — не в git.
+# Базу відтворюють міграції з src/Infrastructure/Migrations: dotnet ef database update.
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
