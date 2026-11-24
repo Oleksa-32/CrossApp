@@ -2321,3 +2321,64 @@ dotnet test tests/Api.Tests --filter UnexpectedError_Returns500_WithoutDetails
 }
 
 git branch --show-current && git log --oneline -1
+
+
+
+
+
+
+
+
+1. Міграція InitialCreate
+git ls-files src/Infrastructure/Migrations
+
+git clone -q . /tmp/crossapp-clean && cd /tmp/crossapp-clean
+
+dotnet ef database update --project src/Infrastructure --startup-project src/Api
+
+sqlite3 src/Api/data/app.db ".tables"
+
+2.CRUD Api читає і пише в SQLite,
+
+dotnet run --project src/Api
+curl -i -X POST http://localhost:5080/api/orders -H "Content-Type: application/json" -d '{"customer":"C-001","lines":[{"productId":"P-001","productName":"Ноутбук Lenovo","unitPrice":24999,"quantity":1}]}'
+
+sqlite3 -header -column src/Api/data/app.db "SELECT * FROM Orders; SELECT * FROM OrderLines;"
+
+curl -s http://localhost:5080/api/orders
+
+3. Зв'язок 1:N описаний у моделі
+
+sqlite3 src/Api/data/app.db ".schema OrderLines"
+
+OrderRow.cs: OrderRow.Lines, OrderLineRow.OrderId і OrderLineRow.Order.
+
+AppDbContext.cs:32: HasMany(...).WithOne(...).HasForeignKey(...).OnDelete(Cascade).
+
+Міграція: InitialCreate.cs:28 — CreateTable("OrderLines"). У ньому:
+table.ForeignKey з ReferentialAction.Cascade на рядках 45–50;
+унікальний індекс на рядку 53.
+
+4. Рядок підключення береться з конфігурації, шлях будується через Path
+dotnet ef dbcontext info --project src/Infrastructure --startup-project src/Api
+
+dotnet test tests/Infrastructure.Tests --filter SqliteConnectionStringsTests
+
+appsettings.json:10: ConnectionStrings:AppDb.
+Program.cs:47-49: GetConnectionString("AppDb") і ContentRootPath.
+SqliteConnectionStrings.cs:26-30: Path.Combine, Path.GetFullPath і Directory.CreateDirectory.
+
+5. DbContext Scoped, сховище за інтерфейсом з Core, Core без EF Core
+dotnet list src/Core package
+
+dotnet list src/Infrastructure package
+
+Core.csproj: жодного PackageReference.
+Infrastructure.csproj: пакети EF і посилання на Core.
+Program.cs:47: AddDbContext<AppDbContext>(..., contextLifetime: ServiceLifetime.Scoped, ...).
+Program.cs:55: AddScoped<IAsyncOrderStore, EfOrderStore>().
+Сам інтерфейс IAsyncOrderStore лежить у src/Core/Abstractions. Клас EfOrderStore його реалізує.
+
+
+6. *.db у .gitignore,
+git check-ignore -v src/Api/data/app.db
