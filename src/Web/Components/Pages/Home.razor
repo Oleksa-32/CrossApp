@@ -1,0 +1,73 @@
+@page "/"
+@implements IDisposable
+@inject OrdersApiClient Api
+@inject NavigationManager Navigation
+
+@* Головна: звідки Web бере дані. Адреса Api — з конфігурації (Api:BaseUrl) через HttpClient.BaseAddress,
+   у розмітці її немає. GET /health показує, чи запущено другий процес. *@
+
+<PageTitle>CrossApp</PageTitle>
+
+<h1 class="h3">CrossApp — замовлення</h1>
+<p class="text-body-secondary">Blazor-клієнт до власного Api: перегляд, створення, редагування і видалення замовлень.</p>
+
+<table class="table w-auto">
+    <tbody>
+        <tr>
+            <th scope="row">Web (цей процес)</th>
+            <td><code>@Navigation.BaseUri</code></td>
+            <td><span class="badge text-bg-success">працює</span></td>
+        </tr>
+        <tr>
+            <th scope="row">Api (Api:BaseUrl)</th>
+            <td><code>@Api.BaseAddress</code></td>
+            <td>
+                @if (ping is null)
+                {
+                    <span class="badge text-bg-light">перевірка…</span>
+                }
+                else if (ping.Ok)
+                {
+                    <span class="badge text-bg-success">доступний</span>
+                }
+                else
+                {
+                    <span class="badge text-bg-danger" title="@ping.Message">недоступний</span>
+                }
+            </td>
+        </tr>
+        <tr>
+            <th scope="row">Режим Blazor</th>
+            <td colspan="2">Interactive Server: C# виконується в процесі Web, браузер отримує оновлення через SignalR</td>
+        </tr>
+    </tbody>
+</table>
+
+@if (ping is { Ok: false })
+{
+    <div class="alert alert-warning">@ping.Message</div>
+}
+
+<a class="btn btn-primary" href="orders">Відкрити замовлення</a>
+
+@code {
+    private ApiResult? ping;
+    private readonly CancellationTokenSource lifetimeCts = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            ping = await Api.PingAsync(lifetimeCts.Token);
+        }
+        catch (OperationCanceledException) when (lifetimeCts.IsCancellationRequested)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        lifetimeCts.Cancel();
+        lifetimeCts.Dispose();
+    }
+}

@@ -12,8 +12,9 @@ using Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
-// Composition root Api (лабораторні 10–11): лише реєстрація сервісів і маршрутів, без бізнес-логіки.
-// Залежності: Api → Infrastructure → Core. Core не знає ні про EF Core, ні про ASP.NET.
+// Composition root Api (лабораторні 10–12): лише реєстрація сервісів і маршрутів, без бізнес-логіки.
+// Залежності: Api → Infrastructure → Core, Api → Contracts. Core не знає ні про EF Core, ні про ASP.NET.
+// Blazor-клієнт src/Web (тиждень 12) бачить лише HTTP-контракт: маршрути і JSON з CrossApp.Contracts.
 var builder = WebApplication.CreateBuilder(args);
 
 // Документ OpenAPI /openapi/v1.json; заголовок — трансформером документа.
@@ -60,6 +61,19 @@ builder.Services.AddSingleton<IValidator<SaveOrderRequest>, SaveOrderRequestVali
 builder.Services.AddSingleton<IValidator<ListOrdersQuery>, ListOrdersQueryValidator>();
 builder.Services.Configure<OrdersOptions>(builder.Configuration.GetSection("Orders"));
 
+// CORS (лабораторна 12). Браузер дозволяє сторінці з origin Web (схема + хост + порт) читати відповіді
+// Api лише тоді, коли Api відповідає заголовком Access-Control-Allow-Origin з цим origin. Потрібно для
+// Blazor WebAssembly чи будь-якого JS-клієнта, де HttpClient/fetch виконується в браузері. Для Web у режимі
+// InteractiveServer політика не потрібна: там до Api звертається процес Web (server-to-server), а CORS —
+// механізм браузера, сервер його не перевіряє. Origin — з конфігурації Cors:WebOrigin (appsettings,
+// змінна Cors__WebOrigin); на тижні 14 тут буде адреса розгорнутого Web.
+string webOrigin = builder.Configuration["Cors:WebOrigin"] ?? "http://localhost:5090";
+builder.Services.AddCors(options => options.AddPolicy(CorsPolicies.Web, policy => policy
+    .WithOrigins(webOrigin)
+    .AllowAnyHeader()
+    .AllowAnyMethod()
+    .WithExposedHeaders("Location")));   // заголовок Location відповіді 201 — читабельний і з JS
+
 var app = builder.Build();
 
 // Схема БД — лише міграціями. У Development вони застосовуються під час старту (зручно на захисті),
@@ -74,6 +88,7 @@ using (IServiceScope scope = app.Services.CreateScope())
 
 app.UseExceptionHandler();     // виняток → ProblemDetails без stack trace
 app.UseStatusCodePages();      // порожні 404/405/415 → теж ProblemDetails
+app.UseCors(CorsPolicies.Web); // обов'язково до MapOrders: preflight OPTIONS відповідає саме CORS middleware
 
 // Опис API і UI — лише в Development: у Production це зайва поверхня атаки.
 if (app.Environment.IsDevelopment())
@@ -85,6 +100,7 @@ if (app.Environment.IsDevelopment())
 app.MapGet("/health", () => TypedResults.Ok(new { status = "ok" })).ExcludeFromDescription();
 app.MapOrders();
 
+app.Logger.LogInformation("CORS: дозволений origin — {Origin}", webOrigin);
 app.Run();
 
 // Точка входу для WebApplicationFactory<Program> в tests/Api.Tests (додаткове завдання 4).

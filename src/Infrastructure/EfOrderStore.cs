@@ -35,9 +35,7 @@ public sealed class EfOrderStore(AppDbContext db) : IAsyncOrderStore
         }
 
         int total = await rows.CountAsync(ct);
-        List<OrderRow> page = await rows
-            .OrderByDescending(order => order.CreatedOn)
-            .ThenBy(order => order.Id)
+        List<OrderRow> page = await ApplySort(rows, query.EffectiveSort)
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .Include(order => order.Lines.OrderBy(line => line.LineNo))
@@ -45,6 +43,33 @@ public sealed class EfOrderStore(AppDbContext db) : IAsyncOrderStore
 
         // Далі — вже в пам'яті (LINQ to Objects): Order.Create у SQL не перекладається.
         return new PagedResult<Order>(page.Select(ToDomain).ToList(), total, query.Page, query.PageSize);
+    }
+
+    /// <summary>
+    /// Сортування на боці БД (лабораторна 12, додаткове завдання 2) — ORDER BY у тому ж SELECT, що й
+    /// LIMIT/OFFSET, тож сторінка відсортована по всій таблиці, а не лише в межах завантажених рядків.
+    /// Сума замовлення в таблиці не зберігається: це підзапит SUM(UnitPrice * Quantity) по OrderLines.
+    /// SQLite не вміє ORDER BY для decimal (EF зберігає його як TEXT), тому сума рахується в REAL —
+    /// для порядку записів точності double досить, а показується користувачу точна сума з домену.
+    /// </summary>
+    private static IOrderedQueryable<OrderRow> ApplySort(IQueryable<OrderRow> rows, OrderSort sort)
+    {
+        IOrderedQueryable<OrderRow> ordered = (sort.Field, sort.Descending) switch
+        {
+            (OrderSortField.Id, false) => rows.OrderBy(order => order.Id),
+            (OrderSortField.Id, true) => rows.OrderByDescending(order => order.Id),
+            (OrderSortField.Customer, false) => rows.OrderBy(order => order.CustomerId),
+            (OrderSortField.Customer, true) => rows.OrderByDescending(order => order.CustomerId),
+            (OrderSortField.Total, false) => rows.OrderBy(order =>
+                order.Lines.Sum(line => (double)line.UnitPrice * line.Quantity)),
+            (OrderSortField.Total, true) => rows.OrderByDescending(order =>
+                order.Lines.Sum(line => (double)line.UnitPrice * line.Quantity)),
+            (_, false) => rows.OrderBy(order => order.CreatedOn),
+            _ => rows.OrderByDescending(order => order.CreatedOn)
+        };
+
+        // Другий ключ — номер: однакові дати, клієнти чи суми не перескакують між сторінками.
+        return sort.Field == OrderSortField.Id ? ordered : ordered.ThenBy(order => order.Id);
     }
 
     public async Task<Order?> GetByIdAsync(string id, CancellationToken ct = default)

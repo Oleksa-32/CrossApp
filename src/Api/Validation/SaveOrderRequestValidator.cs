@@ -26,7 +26,7 @@ public sealed class SaveOrderRequestValidator : AbstractValidator<SaveOrderReque
             .Matches(@"^[\p{L}\p{N}-]+$").WithMessage("Клієнт може містити лише літери, цифри та дефіс.");
 
         RuleFor(request => request.CreatedAt)
-            .Must(date => date >= EarliestDate && date <= clock.GetUtcNow().UtcDateTime + ClockSkew)
+            .Must(date => date >= EarliestDate && NotInFuture(date!.Value, clock))
             .When(request => request.CreatedAt is not null)
             .WithMessage("Дата створення не може бути в майбутньому чи раніше 2000 року.");
 
@@ -38,6 +38,21 @@ public sealed class SaveOrderRequestValidator : AbstractValidator<SaveOrderReque
         RuleForEach(request => request.Lines)
             .NotNull().WithMessage("Рядок замовлення не може бути null.")
             .SetValidator(new SaveOrderLineRequestValidator());
+    }
+
+    /// <summary>
+    /// Лабораторна 12 (виправлення): сервер створює замовлення з локальним часом (clock.GetLocalNow(),
+    /// без зсуву в JSON), тож і «зараз» для порівняння має бути локальним. Раніше дата порівнювалася з
+    /// UTC, і на машині з UTC+2 PUT з тією самою createdAt, яку щойно повернув GET, давав 400 «дата в
+    /// майбутньому». Помітив Blazor-форма редагування: вона надсилає дату назад без змін.
+    /// Дата з "Z" (Kind = Utc) порівнюється з UTC.
+    /// </summary>
+    private static bool NotInFuture(DateTime date, TimeProvider clock)
+    {
+        DateTime now = date.Kind == DateTimeKind.Utc
+            ? clock.GetUtcNow().UtcDateTime
+            : clock.GetLocalNow().DateTime;
+        return date <= now + ClockSkew;
     }
 }
 

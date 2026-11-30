@@ -99,12 +99,27 @@ CrossApp/
       EfOrderStore.cs       IAsyncOrderStore на EF: AsNoTracking для читання, SaveChangesAsync для запису,
                             Row → Order лише через Order.Create / AddLine / Confirm / Cancel
       Migrations/           InitialCreate + AppDbContextModelSnapshot — у git
+    Contracts/              спільний HTTP-контракт Api і Web (net10.0, тиждень 12, додаткове завдання 3) — без залежностей
+      OrderResponse.cs      OrderResponse, OrderLineResponse, OrderTotalResponse, PagedResponse<T>, OrderStatuses
+      SaveOrderRequest.cs   SaveOrderRequest + SaveOrderLineRequest (POST, PUT)
+      OrderQuery.cs         маршрут, імена параметрів рядка запиту, ключі сортування OrderSortKeys
+    Web/                    Blazor Web App, Interactive Server (net10.0, тиждень 12) — посилається лише на Contracts
+      Program.cs            AddRazorComponents + AddInteractiveServerComponents, AddValidation,
+                            AddHttpClient<OrdersApiClient> з Api:BaseUrl і Api:TimeoutSeconds
+      appsettings.json      Api:BaseUrl = http://localhost:5080 (жодної адреси в .razor/.cs)
+      Properties/launchSettings.json  профіль http: порт 5090, Development
+      Contracts/            OrderFormModel (+ рядки, DataAnnotations, [ValidatableType]), ApiResult, ProblemResponse
+      Services/             OrdersApiClient (типізований HttpClient), OrderListQuery (рядок запиту)
+      Components/App.razor  глобальний InteractiveServerRenderMode(prerender: false)
+      Components/Pages/     Home (порти, стан Api), Orders (список), OrderEdit (створення/редагування), NotFound
+      Components/Shared/    ServerValidator (400 → поля форми), ConfirmDialog, StatusBadge, Formats
     Api/                    Minimal API (net10.0), друга точка входу поруч із Cli (тиждень 10)
-      Api.csproj            Web SDK; ProjectReference на Core і Infrastructure; OpenApi, Scalar, FluentValidation, EF Design
+      Api.csproj            Web SDK; ProjectReference на Contracts, Core і Infrastructure; OpenApi, Scalar, FluentValidation, EF Design
       Program.cs            composition root: AddDbContext + AddScoped<IAsyncOrderStore, EfOrderStore>, Migrate у Development,
                             ProblemDetails, обробники винятків, OpenAPI/Scalar у Development
       data/app.db           файл SQLite (створюється міграцією; у .gitignore)
-      Contracts/            HTTP-контракт: OrderResponse, SaveOrderRequest, ListOrdersQuery, PagedResponse<T>
+      Contracts/            ListOrdersQuery (page, pageSize, search, sort) і OrderMapping (домен ↔ DTO з src/Contracts)
+      CorsPolicies.cs       політика "web": origin з Cors:WebOrigin (тиждень 12)
       Validation/           FluentValidation-валідатори + ValidationFilter<T> (AddEndpointFilter)
       Errors/               IExceptionHandler: 400 (тіло не розібралося), 409 (DomainException, UNIQUE у БД), 500 без деталей
       Endpoints/OrderEndpoints.cs  MapGroup("/api/orders"): GET, GET {id}, GET {id}/total, POST, PUT, DELETE, confirm, cancel
@@ -125,6 +140,9 @@ CrossApp/
       ApiFactory.cs         Api в пам'яті процесу, власний тимчасовий файл SQLite на кожну фабрику (тиждень 11)
       OrderEndpointsTests.cs    201 + Location, CRUD → 404, 400 / 409 / 415 / 500, OpenAPI лише в Development,
                                 дані після «перезапуску» Api, UNIQUE → 409
+      WebClientSupportTests.cs  CORS для origin Web, сортування sort, регресія дати createdAt (тиждень 12)
+    Web.Tests/              xUnit (тиждень 12): OrdersApiClient на підставному HttpMessageHandler, модель форми,
+                            контрактні тести Web ↔ Api в пам'яті (WebApplicationFactory + SQLite)
     Infrastructure.Tests/   xUnit на справжній SQLite (тиждень 11)
       EfOrderStoreTests.cs  міграції = модель, мапінг Row ↔ Order, статус рядком, дубль id, оновлення рядків,
                             каскадне видалення, пошук кирилицею, стабільні сторінки
@@ -139,7 +157,7 @@ CrossApp/
 ```
 
 Напрямок залежності односторонній: **Cli → Core**, **Api → Core**, **Api → Infrastructure → Core**
-(тиждень 11): Core не містить жодного пакета EF Core, Infrastructure реалізує інтерфейси з Core. Core не знає про Cli, тому
+(тиждень 11), **Api → Contracts ← Web** (тиждень 12; Web не бачить ні Core, ні Infrastructure): Core не містить жодного пакета EF Core, Infrastructure реалізує інтерфейси з Core. Core не знає про Cli, тому
 його згодом можна буде підключити до проєктів `Api` (тиждень 10) і Blazor-клієнта
 (тиждень 12). Правило «жодної бізнес-логіки в Program.cs» діє з цієї лабораторної.
 
@@ -1800,6 +1818,185 @@ migrationBuilder.CreateTable(
 | Повторний ключ у БД | 409 `ProblemDetails`, без «UNIQUE» у відповіді |
 | Маршрути тижня 10 | без змін: змінилась лише реєстрація в DI і конфігурація |
 | `dotnet build` / `dotnet test` | 0 Warning(s) / Core.Tests 48 + Infrastructure.Tests 11 + Api.Tests 20 |
+
+## Blazor-клієнт до власного Api (лабораторна 12)
+
+`src/Web` — другий клієнт того самого Api поруч із Cli: браузерний інтерфейс для перегляду, створення,
+редагування й видалення замовлень. Web **не посилається** ні на Core, ні на Infrastructure і не має рядка
+підключення до БД: він знає лише базову адресу Api, маршрути `/api/orders…` і формат JSON. Єдиним
+джерелом даних і місцем виконання бізнес-правил лишаються Api і домен.
+
+![Список замовлень після створення запису](docs/screenshots/lab12-orders-list.jpg)
+
+### Де виконується код: Interactive Server
+
+Шаблон: `dotnet new blazor -n Web -o src/Web -f net10.0 --interactivity Server --all-interactive`.
+Режим відтворення задано **глобально** в `Components/App.razor` для `Routes` і `HeadOutlet`:
+`new InteractiveServerRenderMode(prerender: false)` — тож усі сторінки інтерактивні без
+`@rendermode` у кожній.
+
+- Увесь C#-код компонентів (`Orders.razor`, `OrderEdit.razor`) і `OrdersApiClient` виконується **на сервері,
+  у процесі Web** (порт 5090). У браузер не завантажується жодної .NET-збірки.
+- Браузер отримує HTML і тримає з Web з'єднання **SignalR** (WebSocket, `/_blazor`): туди йдуть події
+  (клік, введення), назад — дрібні зміни DOM (render batches). Обірване з'єднання показує `ReconnectModal`.
+- Запити до Api робить **процес Web** через `HttpClient` — це виклик server-to-server, браузер його не бачить.
+- `prerender: false`: сторінка не рендериться спершу статично, `OnInitializedAsync` виконується один раз
+  (один GET до Api, а не два), до підключення SignalR видно стан «Завантаження…».
+
+### Запуск: два процеси
+
+```bash
+# Термінал 1 — Api (профіль http: Development, міграції при старті, Scalar)
+dotnet run --project src/Api --urls http://localhost:5080
+# Термінал 2 — Web
+dotnet run --project src/Web --urls http://localhost:5090
+open http://localhost:5090/orders            # Blazor;  Scalar Api — http://localhost:5080/scalar/v1
+curl -s http://localhost:5080/api/orders     # перевірка контракту до UI
+```
+
+Порти зафіксовано в `Properties/launchSettings.json` обох проєктів (5080 і 5090), тож `--urls` можна
+не писати. Порядок — спершу Api, потім Web (інакше Web покаже «Api недоступний», а після запуску Api —
+кнопка «Спробувати ще раз»). Зайнятий порт: `lsof -ti tcp:5090 -sTCP:LISTEN | xargs kill`.
+
+### Ключі конфігурації
+
+| Проєкт | Ключ | Значення за замовчуванням | Змінна середовища |
+|---|---|---|---|
+| Web | `Api:BaseUrl` | `http://localhost:5080` (`src/Web/appsettings.json`) | `Api__BaseUrl` |
+| Web | `Api:TimeoutSeconds` | `10` — тайм-аут `HttpClient` | `Api__TimeoutSeconds` |
+| Api | `Cors:WebOrigin` | `http://localhost:5090` (`src/Api/appsettings.json`) | `Cors__WebOrigin` |
+| Api | `ConnectionStrings:AppDb` | `Data Source=data/app.db` (тиждень 11) | `ConnectionStrings__AppDb` |
+
+У `.razor` і `.cs` файлах Web немає жодної адреси (`grep -rn localhost src/Web --include='*.cs' --include='*.razor'`
+— порожньо). `Program.cs` Web читає `Api:BaseUrl`, перевіряє, що це абсолютна http(s)-адреса, і реєструє
+типізований клієнт: `AddHttpClient<OrdersApiClient>(c => { c.BaseAddress = …; c.Timeout = … })`.
+На тижні 14 адреси підставить середовище розгортання — код не зміниться.
+
+### Сторінки і виклики Api
+
+| Сторінка | Маршрут UI | Виклик Api | Код відповіді |
+|---|---|---|---|
+| Головна (порти, стан Api) | `/` | `GET /health` | 200; немає відповіді → «недоступний» |
+| Список | `/orders` | `GET /api/orders?page=1&pageSize=10&sort=-createdAt` | 200; 400 (невідомий `sort`) |
+| Список: пошук / сортування / сторінки | `/orders` | `GET /api/orders?…&search=ноут&sort=-total` | 200 |
+| Список: «Підтвердити» | `/orders` | `POST /api/orders/{id}/confirm` | 200; 409 |
+| Список: «Видалити» → діалог | `/orders` | `DELETE /api/orders/{id}`, потім `GET /api/orders?…` | 204; 404 |
+| Нове замовлення | `/orders/new` | `POST /api/orders` | 201; 400 |
+| Редагування | `/orders/{id}` | `GET /api/orders/{id}`, `PUT /api/orders/{id}` | 200; 404; 400; 409 (не чернетка) |
+
+### Обробка помилок
+
+`OrdersApiClient` повертає сторінкам `ApiResult` / `ApiResult<T>` (`Ok`, `Message`, `Errors`, `StatusCode`) —
+сторінки не ловлять винятків мережі й не розбирають статусів.
+
+| Ситуація | Що бачить користувач |
+|---|---|
+| Api не запущений (`HttpRequestException`) | «Api недоступний. Перевірте, чи запущено src/Api.» + «Спробувати ще раз» |
+| Api не відповів за `Api:TimeoutSeconds` | «Api не відповів за 10 с. Спробуйте ще раз.» |
+| 404 на `/orders/O-NOPE` | «Замовлення O-NOPE не знайдено (Api повернув 404)…» замість форми |
+| 400 `ValidationProblem` | «Дані не пройшли перевірку.» + перелік «Поле: повідомлення», і кожне повідомлення — біля свого поля |
+| 409 (PUT підтвердженого) | одне загальне повідомлення домену: «Замовлення O-… вже підтверджено…» |
+| 500 | «Сервер повернув 500. traceId: …» — без деталей |
+
+Помилки 400 розкладає по полях компонент `ServerValidator`: ключ `Customer`, `Lines[0].Quantity` чи
+`$.lines[0].quantity` він проходить по моделі форми, знаходить об'єкт і властивість
+(`FieldIdentifier(model.Lines[0], "Quantity")`) і кладе повідомлення в `ValidationMessageStore` —
+`<ValidationMessage For="() => line.Quantity" />` показує його так само, як помилку DataAnnotations.
+
+![Помилки 400 від Api біля полів форми](docs/screenshots/lab12-validation-400.jpg)
+
+Клієнтська перевірка — `EditForm` + `DataAnnotationsValidator` на `OrderFormModel` (обов'язковість, довжина,
+межі чисел); вкладені рядки перевіряються завдяки `AddValidation()` і `[ValidatableType]` (.NET 10). Вона лише
+для зручності: правило «клієнт — лише літери, цифри, дефіс» і «дата не в майбутньому» є тільки на сервері.
+Щоб показати відповідь 400 на захисті, на формі є прапорець «Перевіряти на клієнті» — вимкнути, надіслати
+порожні поля і `quantity = -1`.
+
+### CORS
+
+`src/Api/Program.cs`: політика `web` з origin із `Cors:WebOrigin`, `AllowAnyHeader`, `AllowAnyMethod`,
+`app.UseCors("web")` — до `MapOrders()`.
+
+```bash
+curl -si -X OPTIONS http://localhost:5080/api/orders -H "Origin: http://localhost:5090" \
+  -H "Access-Control-Request-Method: PUT" | grep Access-Control    # Access-Control-Allow-Origin: http://localhost:5090
+curl -si -X OPTIONS http://localhost:5080/api/orders -H "Origin: http://evil.example" \
+  -H "Access-Control-Request-Method: PUT" | grep Access-Control    # нічого — браузер заблокує
+```
+
+**Що саме блокує браузер без CORS.** Сторінка з origin `http://localhost:5090` і Api на
+`http://localhost:5080` — різні origin (інший порт). Якщо `fetch`/`HttpClient` виконується **в браузері**
+(Blazor WebAssembly, JS), браузер для PUT/DELETE чи `Content-Type: application/json` спершу шле preflight
+`OPTIONS`; без `Access-Control-Allow-Origin` у відповіді він не надсилає сам запит, а для простого GET —
+надсилає, але **не віддає відповідь коду сторінки** («blocked by CORS policy» у консолі). Сервер при цьому
+запит міг і виконати: CORS захищає не Api, а користувача від чужих сторінок, і не замінює автентифікації.
+**У моєму режимі InteractiveServer політика не потрібна**: до Api звертається процес Web, а не браузер,
+CORS — механізм браузера, сервер його не перевіряє. Політика є, щоб той самий Api без змін обслужив
+Blazor WebAssembly чи інший браузерний клієнт. Scalar працює без неї з тієї ж причини, що й curl: Scalar UI
+віддає сам Api, тобто сторінка і запити мають **той самий origin** 5080.
+
+### Додаткові завдання
+
+1. **Видалення з підтвердженням.** Кнопка «Видалити» відкриває `ConfirmDialog` (модалка Bootstrap без JS,
+   Escape — закрити, кнопка заблокована під час запиту). Після `204` сторінка повторно запитує поточну
+   сторінку списку з Api — таблиця й лічильник оновлюються без перезавантаження. `404` — «вже видалене».
+2. **Пошук і сортування на боці Api.** Новий параметр `sort` (`createdAt`, `id`, `customer`, `total`,
+   префікс `-` — за спаданням; перелік — `CrossApp.Contracts.OrderSortKeys`), невідомий ключ → 400 `Sort`.
+   `EfOrderStore` сортує в SQL у тому самому `SELECT`, що й `LIMIT/OFFSET`; сума — підзапит
+   `SUM(CAST(UnitPrice AS REAL) * Quantity)` (SQLite не вміє `ORDER BY` для decimal, що зберігається як TEXT).
+   Другий ключ — номер замовлення, щоб записи не перескакували між сторінками. UI лише складає рядок
+   запиту: пошук із паузою 300 мс, клік по заголовку «Номер / Клієнт / Дата / Сума» — ▲/▼, сторінки по 10.
+3. **Спільний проєкт `src/Contracts`.** `OrderResponse`, `SaveOrderRequest`, `PagedResponse<T>`,
+   `OrderTotalResponse`, `OrderStatuses`, `OrderQuery`, `OrderSortKeys` переїхали з `Api/Contracts` у
+   classlib без залежностей; Api і Web посилаються на нього, мапінг у домен лишився в Api (`OrderMapping`).
+   Модель форми `OrderFormModel` — окремо, у Web (сетери, DataAnnotations, змінний список рядків).
+
+   | Плюси | Мінуси |
+   |---|---|
+   | Назви й типи полів JSON узгоджує компілятор: перейменування в Api, яке зламало б Web, не збереться | Api і Web зв'язані на рівні збирання: зміна DTO вимагає перезібрати й **розгорнути обидва разом** |
+   | Немає двох копій DTO, що розходяться («порожня таблиця без помилок» з типових помилок) | Спокуса додати в DTO логіку чи посилання на Core — тоді Web транзитивно отримає домен |
+   | Константи маршрутів, параметрів і ключів сортування — одні для сервера й клієнта | Працює лише для .NET-клієнтів; JS чи мобільний клієнт усе одно читає OpenAPI |
+   | Легко писати контрактні тести (`tests/Web.Tests`) | Версіонування: старий клієнт з новим Api (чи навпаки) треба тримати сумісними вручну — поля лише додавати |
+
+   Висновок: для одного репозиторію і одночасного розгортання спільний проєкт вигідний; для публічного Api —
+   краще генерувати клієнт з `/openapi/v1.json` і не зв'язувати збірки.
+4. **Скасування запитів.** У кожної сторінки `CancellationTokenSource lifetimeCts`, який `Dispose()`
+   скасовує, коли користувач іде зі сторінки, — відповідь не пишеться в мертвий компонент. Для списку
+   ще й `loadCts`: кожна нова літера в пошуку скасовує попередні очікування й запит (у журналі Api на набір
+   «ноут» — один GET). У формі `OnParametersSetAsync` скасовує завантаження попереднього `Id` при швидкому
+   переході `/orders/A → /orders/B`. `OperationCanceledException` від власного токена — не помилка, нічого не показується.
+
+### Виправлення в Api, знайдене через UI
+
+Форма редагування надсилає `createdAt` назад без змін, і на машині з UTC+2 `PUT` отримував 400 «дата в
+майбутньому»: сервер створює замовлення з **місцевим** часом (`GetLocalNow`), а валідатор порівнював дату з
+UTC. Тепер `SaveOrderRequestValidator.NotInFuture` порівнює місцеву дату з місцевим «зараз», а дату з `Z` — з
+UTC. Регресійний тест `Put_WithCreatedAtFromGet_Returns200_InServerTimeZoneAheadOfUtc` (годинник з поясом UTC+3)
+падає на старому коді й проходить на новому.
+
+### Тести
+
+- `tests/Web.Tests` (новий): `OrdersApiClientTests` — 200 / 400 / 404 / 409 / 500 / тіло не JSON /
+  Api не запущений / тайм-аут / скасування сторінкою, кодування рядка запиту і `id`; `OrderFormTests` —
+  розкладання ключів 400 по полях, DataAnnotations, мапінг форми; `WebToApiContractTests` — справжній
+  `OrdersApiClient` проти справжнього Api в пам'яті (`WebApplicationFactory`, SQLite): порожній список →
+  створення → таблиця, редагування через форму, ключі 400 лягають на поля форми, 404, 409, видалення,
+  пошук і сортування сервером. (`extern alias ApiHost`: у .NET 10 і Api, і Web мають публічний `Program`.)
+- `Api.Tests/WebClientSupportTests`: CORS (дозволений origin, інший порт / схема / домен, origin з конфігурації),
+  сортування, 400 для невідомого `sort`, регресія дати.
+- `Core.Tests`, `Infrastructure.Tests`: сортування в пам'яті й у SQL.
+
+### Самоперевірка
+
+| Перевірка | Результат |
+|---|---|
+| `localhost` у `.razor` / `.cs` Web | немає — адреса лише в `appsettings.json` |
+| `dotnet list src/Web reference` | лише `../Contracts/Contracts.csproj`; EF/SQLite серед пакетів Web немає |
+| Створений через UI запис — у Scalar / curl; створений через curl — у UI | так (тест `EmptyList_ThenCreate_ThenListShowsSumAndDate`, ручна перевірка) |
+| Перезапуск Api — дані на місці | так, SQLite (тиждень 11) |
+| Зупинений Api | «Api недоступний. Перевірте, чи запущено src/Api.» |
+| Невалідна форма без клієнтської перевірки | 400 → помилки біля полів + перелік |
+| Журнал Api при створенні | `POST /api/orders - 201`, далі `GET /api/orders?… - 200` |
+| `dotnet build` / `dotnet test` | 0 Warning(s) / Core 52 + Infrastructure 12 + Api 33 + Web 31 = 128 passed |
 
 ## Предметна область
 

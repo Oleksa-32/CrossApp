@@ -171,4 +171,28 @@ public sealed class EfOrderStoreTests : IDisposable
         // Однакова дата → сортування за id: O-0001, O-0003 | O-0005.
         Assert.Equal(["O-0005"], page2.Items.Select(order => order.Id));
     }
+
+    [Fact]   // лабораторна 12: ORDER BY по сумі рядків — підзапит SUM у SQL, decimal у SQLite як REAL
+    public async Task Query_SortsByTotalAndCustomer_InDatabase()
+    {
+        foreach ((string id, string customer, decimal price, int quantity) in new[]
+                 { ("O-0001", "C-200", 450.50m, 2), ("O-0002", "C-100", 24999m, 1), ("O-0003", "C-300", 12m, 10) })
+        {
+            Order order = Order.Create(id, customer, CreatedOn);
+            order.AddLine("P-001", "Товар", price, quantity);
+            await WithStoreAsync(store => store.AddAsync(order));
+        }
+
+        PagedResult<Order> cheapFirst = await WithStoreAsync(store =>
+            store.QueryAsync(new OrderPageQuery(Sort: new OrderSort(OrderSortField.Total, Descending: false))));
+        PagedResult<Order> expensiveFirst = await WithStoreAsync(store =>
+            store.QueryAsync(new OrderPageQuery(PageSize: 2, Sort: new OrderSort(OrderSortField.Total))));
+        PagedResult<Order> byCustomer = await WithStoreAsync(store =>
+            store.QueryAsync(new OrderPageQuery(Sort: new OrderSort(OrderSortField.Customer, Descending: false))));
+
+        Assert.Equal(["O-0003", "O-0001", "O-0002"], cheapFirst.Items.Select(order => order.Id));
+        // Сторінка відсортована по всій таблиці: дві найдорожчі з трьох, а не перші дві за вставкою.
+        Assert.Equal(["O-0002", "O-0001"], expensiveFirst.Items.Select(order => order.Id));
+        Assert.Equal(["C-100", "C-200", "C-300"], byCustomer.Items.Select(order => order.CustomerId));
+    }
 }

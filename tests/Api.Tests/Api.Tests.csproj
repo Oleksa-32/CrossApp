@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="CrossApp.Contracts" />
   </ItemGroup>
 
   <!-- Інтеграційні тести (лабораторна 10, додаткове завдання 4): весь конвеєр Api в пам'яті. -->

@@ -4,7 +4,7 @@ using FluentValidation;
 
 namespace Api.Validation;
 
-/// <summary>Межі параметрів пагінації: некоректна сторінка — 400, а не порожня відповідь.</summary>
+/// <summary>Межі параметрів пагінації і ключ сортування: некоректне значення — 400, а не порожня відповідь.</summary>
 public sealed class ListOrdersQueryValidator : AbstractValidator<ListOrdersQuery>
 {
     public const int SearchMaxLength = 100;
@@ -20,5 +20,11 @@ public sealed class ListOrdersQueryValidator : AbstractValidator<ListOrdersQuery
 
         RuleFor(query => query.Search)
             .MaximumLength(SearchMaxLength).WithMessage($"Рядок пошуку — до {SearchMaxLength} символів.");
+
+        // Лабораторна 12: перелік ключів — у спільному контракті, тож Web не надішле того, чого Api не знає.
+        RuleFor(query => query.Sort)
+            .Must(sort => OrderSortKeys.IsValid(sort?.Trim()))
+            .When(query => !string.IsNullOrWhiteSpace(query.Sort))
+            .WithMessage($"Сортування — одне з: {string.Join(", ", OrderSortKeys.All)}.");
     }
 }

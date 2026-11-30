@@ -24,14 +24,26 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     /// null — звичайний EfOrderStore. Задавати до першого запиту.</summary>
     public IAsyncOrderStore? Store { get; set; }
 
+    /// <summary>Підміна годинника (лабораторна 12): часовий пояс сервера для перевірки дат. Задавати до першого запиту.</summary>
+    public TimeProvider? Clock { get; set; }
+
+    /// <summary>Підміна конфігурації до старту хоста, наприклад Cors:WebOrigin. Задавати до першого запиту.</summary>
+    public Dictionary<string, string?> Settings { get; } = [];
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("ConnectionStrings:AppDb", $"Data Source={DatabasePath}");
+        foreach ((string key, string? value) in Settings)
+            builder.UseSetting(key, value);
         // Реєстрацію з Program.cs замінюємо тестовою — саме тому сховище береться з DI, а не статично.
         builder.ConfigureTestServices(services =>
+        {
             services.Replace(ServiceDescriptor.Scoped<IAsyncOrderStore>(provider =>
-                Store ?? ActivatorUtilities.CreateInstance<EfOrderStore>(provider))));
+                Store ?? ActivatorUtilities.CreateInstance<EfOrderStore>(provider)));
+            if (Clock is not null)
+                services.Replace(ServiceDescriptor.Singleton(Clock));
+        });
     }
 
     protected override void Dispose(bool disposing)
