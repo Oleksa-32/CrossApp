@@ -20,7 +20,7 @@ string apiBaseUrl = builder.Configuration["Api:BaseUrl"]
     ?? throw new InvalidOperationException("Не задано Api:BaseUrl (appsettings.json або змінна Api__BaseUrl).");
 if (!Uri.TryCreate(apiBaseUrl, UriKind.Absolute, out Uri? apiBase) || apiBase.Scheme is not ("http" or "https"))
     throw new InvalidOperationException($"Api:BaseUrl має бути абсолютною http(s)-адресою, отримано «{apiBaseUrl}».");
-// Відносні шляхи "api/orders" додаються до BaseAddress лише тоді, коли та закінчується на "/".
+// Відносні шляхи "api/v1/orders" додаються до BaseAddress лише тоді, коли та закінчується на "/".
 if (!apiBase.AbsoluteUri.EndsWith('/'))
     apiBase = new Uri(apiBase.AbsoluteUri + "/");
 TimeSpan apiTimeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("Api:TimeoutSeconds", 10));

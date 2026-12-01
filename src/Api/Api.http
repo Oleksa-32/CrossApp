@@ -8,14 +8,14 @@
 GET {{baseUrl}}/health
 
 ### Список: сторінка 1 по 5 записів (у Development — 20 демо-замовлень)
-GET {{baseUrl}}/api/orders?page=1&pageSize=5
+GET {{baseUrl}}/api/v1/orders?page=1&pageSize=5
 
 ### Пошук за клієнтом / назвою товару (додаткове завдання 1)
-GET {{baseUrl}}/api/orders?search=c-001&pageSize=10
+GET {{baseUrl}}/api/v1/orders?search=c-001&pageSize=10
 
 ### 1. CREATE → 201 Created + Location
 # @name create
-POST {{baseUrl}}/api/orders
+POST {{baseUrl}}/api/v1/orders
 Content-Type: application/json
 
 {
@@ -27,13 +27,13 @@ Content-Type: application/json
 }
 
 ### 2. READ → 200
-GET {{baseUrl}}/api/orders/{{create.response.body.$.id}}
+GET {{baseUrl}}/api/v1/orders/{{create.response.body.$.id}}
 
 ### 2a. Сума замовлення (маршрут варіанта) → 200
-GET {{baseUrl}}/api/orders/{{create.response.body.$.id}}/total
+GET {{baseUrl}}/api/v1/orders/{{create.response.body.$.id}}/total
 
 ### 3. UPDATE (повна заміна чернетки) → 200
-PUT {{baseUrl}}/api/orders/{{create.response.body.$.id}}
+PUT {{baseUrl}}/api/v1/orders/{{create.response.body.$.id}}
 Content-Type: application/json
 
 {
@@ -44,7 +44,7 @@ Content-Type: application/json
 }
 
 ### 3a. UPDATE з порожнім клієнтом і назвою → 400 ValidationProblem
-PUT {{baseUrl}}/api/orders/{{create.response.body.$.id}}
+PUT {{baseUrl}}/api/v1/orders/{{create.response.body.$.id}}
 Content-Type: application/json
 
 {
@@ -53,28 +53,28 @@ Content-Type: application/json
 }
 
 ### 3b. POST з порожнім списком рядків → 400 (правило варіанта: lines не може бути порожнім)
-POST {{baseUrl}}/api/orders
+POST {{baseUrl}}/api/v1/orders
 Content-Type: application/json
 
 { "customer": "C-001", "lines": [] }
 
 ### 3c. "quantity": "abc" → 400, а не 500
-POST {{baseUrl}}/api/orders
+POST {{baseUrl}}/api/v1/orders
 Content-Type: application/json
 
 { "customer": "C-001", "lines": [ { "productId": "P-1", "productName": "X", "unitPrice": 1, "quantity": "abc" } ] }
 
 ### 3d. Підтвердити → 200; повторно → 409 Conflict (додаткове завдання 3)
-POST {{baseUrl}}/api/orders/{{create.response.body.$.id}}/confirm
+POST {{baseUrl}}/api/v1/orders/{{create.response.body.$.id}}/confirm
 
 ### 3e. Повторне підтвердження → 409
-POST {{baseUrl}}/api/orders/{{create.response.body.$.id}}/confirm
+POST {{baseUrl}}/api/v1/orders/{{create.response.body.$.id}}/confirm
 
 ### 4. DELETE → 204 No Content
-DELETE {{baseUrl}}/api/orders/{{create.response.body.$.id}}
+DELETE {{baseUrl}}/api/v1/orders/{{create.response.body.$.id}}
 
 ### 5. READ після DELETE → 404 Not Found
-GET {{baseUrl}}/api/orders/{{create.response.body.$.id}}
+GET {{baseUrl}}/api/v1/orders/{{create.response.body.$.id}}
 
 ### Документ OpenAPI (лише Development)
 GET {{baseUrl}}/openapi/v1.json

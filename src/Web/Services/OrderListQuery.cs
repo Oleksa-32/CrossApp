@@ -9,7 +9,7 @@ namespace Web.Services;
 /// </summary>
 public sealed record OrderListQuery(int Page = 1, int PageSize = 10, string? Search = null, string? Sort = null)
 {
-    /// <summary>api/orders?page=1&amp;pageSize=10&amp;search=…&amp;sort=-total — відносно BaseAddress.</summary>
+    /// <summary>api/v1/orders?page=1&amp;pageSize=10&amp;search=…&amp;sort=-total — відносно BaseAddress.</summary>
     public string ToRelativeUrl()
     {
         var parameters = new Dictionary<string, string?>

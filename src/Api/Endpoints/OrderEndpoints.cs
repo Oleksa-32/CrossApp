@@ -18,7 +18,8 @@ namespace Api.Endpoints;
 /// </summary>
 public static class OrderEndpoints
 {
-    public const string Route = "/api/orders";
+    /// <summary>/api/v1/orders — з того самого рядка, що й у Web (CrossApp.Contracts.OrderQuery.Route).</summary>
+    public const string Route = "/" + OrderQuery.Route;
 
     public static RouteGroupBuilder MapOrders(this IEndpointRouteBuilder app)
     {

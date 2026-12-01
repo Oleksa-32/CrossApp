@@ -10,7 +10,7 @@ namespace Api.Tests;
 /// </summary>
 public sealed class WebClientSupportTests : IDisposable
 {
-    private const string Route = "/api/orders";
+    private const string Route = "/api/v1/orders";
     private const string WebOrigin = "http://localhost:5090";
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
 

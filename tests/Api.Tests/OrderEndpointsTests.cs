@@ -14,7 +14,7 @@ namespace Api.Tests;
 /// </summary>
 public sealed class OrderEndpointsTests : IDisposable
 {
-    private const string Route = "/api/orders";
+    private const string Route = "/api/v1/orders";
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
 
     private readonly ApiFactory _factory = new();
@@ -239,10 +239,17 @@ public sealed class OrderEndpointsTests : IDisposable
     {
         string document = await _client.GetStringAsync("/openapi/v1.json");
 
-        Assert.Contains("\"/api/orders\"", document);
-        Assert.Contains("\"/api/orders/{id}\"", document);
-        Assert.Contains("\"/api/orders/{id}/total\"", document);
+        Assert.Contains("\"/api/v1/orders\"", document);
+        Assert.Contains("\"/api/v1/orders/{id}\"", document);
+        Assert.Contains("\"/api/v1/orders/{id}/total\"", document);
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/scalar/v1")).StatusCode);
+    }
+
+    [Fact]   // лабораторна 13, додаткове завдання 3: версія в шляху, неверсійованого маршруту немає
+    public async Task UnversionedRoute_Returns404_VersionedReturns200()
+    {
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/api/orders")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/api/v1/orders")).StatusCode);
     }
 
     [Fact]

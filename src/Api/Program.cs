@@ -19,7 +19,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
 {
     document.Info.Title = "CrossApp Orders API";
-    document.Info.Description = "CRUD замовлень над Core (варіант «Замовлення»), сховище — SQLite через EF Core. Лабораторні 10–11.";
+    document.Info.Description = "CRUD замовлень над Core (варіант «Замовлення»), сховище — SQLite через EF Core. Версія контракту v1: /api/v1/… (лабораторна 13).";
     return Task.CompletedTask;
 }));
 

@@ -215,7 +215,7 @@ public sealed class EfOrderStore(AppDbContext db) : IAsyncOrderStore
     }
 
     // Домен зберігає номери у верхньому регістрі, а SQL-порівняння «=» чутливе до регістру:
-    // /api/orders/o-1a2b3c4d має знаходити те саме, що й у сховищі в пам'яті тижня 10.
+    // /api/v1/orders/o-1a2b3c4d має знаходити те саме, що й у сховищі в пам'яті тижня 10.
     private static string NormalizeId(string id) =>
         string.IsNullOrWhiteSpace(id) ? "" : id.Trim().ToUpperInvariant();
 
