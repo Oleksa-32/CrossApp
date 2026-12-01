@@ -9,7 +9,7 @@ namespace Core.Tests;
 /// «змінювати можна лише чернетку» (Order.Revise). Тести адаптера SynchronizedOrderStore
 /// видалено разом із ним у лабораторній 13: з тижня 11 Api працює через EfOrderStore.
 /// </summary>
-public sealed class AsyncOrderStoreTests
+public sealed class OrderPageQueryTests
 {
     [Fact]
     public void PageQuery_FiltersByProductName_AndSortsNewestFirst()

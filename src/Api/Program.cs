@@ -1,6 +1,5 @@
 using System.Text.Encodings.Web;
 using Api;
-using Api.Contracts;
 using Api.Endpoints;
 using Api.Errors;
 using Api.Validation;

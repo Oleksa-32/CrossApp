@@ -2,7 +2,7 @@ using Core.Abstractions;
 using Core.Domain;
 using Core.Dto;
 
-namespace Api.Contracts;
+namespace Api.Mapping;
 
 /// <summary>
 /// Єдине місце перетворень між доменом і HTTP-контрактом. Самі DTO з лабораторної 12 лежать у

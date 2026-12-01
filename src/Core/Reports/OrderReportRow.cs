@@ -11,7 +11,7 @@ namespace Core.Reports;
 /// <param name="Status">Назва стану рядком, як в OrderDto: формат не прив'язаний до enum домену.</param>
 /// <param name="LinesCount">Кількість рядків.</param>
 /// <param name="Total">Сума замовлення.</param>
-public sealed record OrderRow(
+public sealed record OrderReportRow(
     string Id,
     string CustomerId,
     DateTime CreatedOn,

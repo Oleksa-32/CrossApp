@@ -27,7 +27,7 @@ public static class ReportService
     private static bool IsConfirmed(Order order) => order.Status == OrderStatus.Confirmed;
 
     // 1) фільтр + сортування + проєкція: замовлення, дорожчі за поріг
-    public static IReadOnlyList<OrderRow> ExpensiveOrders(IEnumerable<Order> source, decimal threshold) =>
+    public static IReadOnlyList<OrderReportRow> ExpensiveOrders(IEnumerable<Order> source, decimal threshold) =>
         source.Where(order => order.Total > threshold)
               .OrderByDescending(order => order.Total).ThenBy(order => order.Id, StringComparer.Ordinal)
               .Select(ToRow)
@@ -42,7 +42,7 @@ public static class ReportService
               .ToList();
 
     // 3) топ-N замовлень за сумою зі стабільним порядком
-    public static IReadOnlyList<OrderRow> TopOrders(IEnumerable<Order> source, int n) =>
+    public static IReadOnlyList<OrderReportRow> TopOrders(IEnumerable<Order> source, int n) =>
         source.TopBy(order => order.Total, order => order.Id, n)
               .Select(ToRow)
               .ToList();
@@ -135,7 +135,7 @@ public static class ReportService
               .OrderByDescending(row => row.Total).ThenBy(row => row.OrderId, StringComparer.Ordinal)
               .ToList();
 
-    // Єдине місце проєкції Order → OrderRow: зміниться сутність — зміниться лише цей метод.
-    private static OrderRow ToRow(Order order) =>
+    // Єдине місце проєкції Order → OrderReportRow: зміниться сутність — зміниться лише цей метод.
+    private static OrderReportRow ToRow(Order order) =>
         new(order.Id, order.CustomerId, order.CreatedOn, order.Status.ToString(), order.Lines.Count, order.Total);
 }

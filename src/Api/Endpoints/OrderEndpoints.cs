@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using Api.Contracts;
+using Api.Mapping;
 using Api.Validation;
 using Core.Abstractions;
 using Core.Configuration;

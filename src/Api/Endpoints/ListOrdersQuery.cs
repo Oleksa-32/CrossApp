@@ -1,7 +1,7 @@
 using Core.Abstractions;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Api.Contracts;
+namespace Api.Endpoints;
 
 /// <summary>
 /// Параметри рядка запиту GET /api/orders?page=1&amp;pageSize=20&amp;search=...&amp;sort=-total
