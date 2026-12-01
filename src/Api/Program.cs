@@ -51,7 +51,7 @@ builder.Services.AddDbContext<AppDbContext>(
         services.GetRequiredService<IHostEnvironment>().ContentRootPath)),
     contextLifetime: ServiceLifetime.Scoped,
     optionsLifetime: ServiceLifetime.Singleton);
-// Замість SynchronizedOrderStore(InMemoryOrderStore) тижня 10 — та сама абстракція з Core, інша реалізація.
+// Абстракція — з Core (IAsyncOrderStore), реалізація — з Infrastructure (EfOrderStore).
 // Scoped, як і контекст, від якого вона залежить (Singleton з Scoped-залежністю — captive dependency).
 builder.Services.AddScoped<IAsyncOrderStore, EfOrderStore>();
 

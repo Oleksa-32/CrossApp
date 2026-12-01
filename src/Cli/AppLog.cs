@@ -13,7 +13,6 @@ internal sealed class AppLog(LogLevel minimum)
 
     public void Debug(string message) => Write(LogLevel.Debug, message);
     public void Info(string message) => Write(LogLevel.Information, message);
-    public void Warn(string message) => Write(LogLevel.Warning, message);
 
     private void Write(LogLevel level, string message)
     {
