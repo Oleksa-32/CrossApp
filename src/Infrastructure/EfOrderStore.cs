@@ -1,3 +1,4 @@
+using Core;
 using Core.Abstractions;
 using Core.Domain;
 using Infrastructure.Persistence;
@@ -100,9 +101,10 @@ public sealed class EfOrderStore(AppDbContext db) : IAsyncOrderStore
         }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
-            // Контракт IAsyncOrderStore: дубль id — InvalidOperationException, а не помилка SQLite.
+            // Контракт IAsyncOrderStore: дубль id — доменний DuplicateOrderException, а не помилка SQLite.
+            // Код SQLite розпізнається тут, в Infrastructure, — Api про SqliteException не знає (лаб. 13).
             db.Entry(row).State = EntityState.Detached;
-            throw new InvalidOperationException($"Замовлення з id={item.Id} уже існує.", ex);
+            throw new DuplicateOrderException(item.Id, ex);
         }
     }
 

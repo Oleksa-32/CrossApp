@@ -25,14 +25,9 @@ public static class OrderMapping
     public static PagedResponse<OrderResponse> ToResponse(this PagedResult<Order> page) =>
         new(page.Items.Select(order => order.ToResponse()).ToList(), page.Total, page.Page, page.PageSize);
 
-    /// <summary>Нове замовлення-чернетка; інваріанти ще раз перевіряють Order.Create і AddLine.</summary>
-    public static Order ToNewOrder(this SaveOrderRequest request, string id, DateTime now)
-    {
-        Order order = Order.Create(id, request.Customer, request.CreatedAt ?? now);
-        foreach (OrderLineDto line in request.ToLineDtos())
-            order.AddLine(line.ProductId, line.ProductName, line.UnitPrice, line.Quantity);
-        return order;
-    }
+    /// <summary>Нове замовлення-чернетка; інваріанти ще раз перевіряє домен (Order.CreateDraft).</summary>
+    public static Order ToNewOrder(this SaveOrderRequest request, string id, DateTime now) =>
+        Order.CreateDraft(id, request.Customer, request.CreatedAt ?? now, request.ToLineDtos());
 
     /// <summary>Повна заміна наявного замовлення (PUT): нова версія з тим самим номером.</summary>
     public static Order ToRevisionOf(this SaveOrderRequest request, Order existing) =>

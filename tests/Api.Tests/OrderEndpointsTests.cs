@@ -274,7 +274,8 @@ public sealed class OrderEndpointsTests : IDisposable
         public Task<bool> RemoveAsync(string id, CancellationToken ct = default) => throw Boom();
     }
 
-    /// <summary>Сховище, що на AddAsync поводиться як EfOrderStore при дублі ключа в SQLite.</summary>
+    /// <summary>Сховище, що на AddAsync поводиться як EfOrderStore при дублі ключа: доменний виняток з Core.
+    /// Api.Tests більше не потребує ні EF, ні Microsoft.Data.Sqlite — Api про них не знає (лабораторна 13).</summary>
     private sealed class DuplicateKeyStore : IAsyncOrderStore
     {
         public Task<PagedResult<Order>> QueryAsync(OrderPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
@@ -283,8 +284,7 @@ public sealed class OrderEndpointsTests : IDisposable
         public Task<bool> RemoveAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task AddAsync(Order item, CancellationToken ct = default) =>
-            throw new InvalidOperationException($"Замовлення з id={item.Id} уже існує.",
-                new Microsoft.EntityFrameworkCore.DbUpdateException("save failed",
-                    new Microsoft.Data.Sqlite.SqliteException("UNIQUE constraint failed: Orders.Id", 19, 1555)));
+            throw new Core.DuplicateOrderException(item.Id,
+                new InvalidOperationException("UNIQUE constraint failed: Orders.Id"));
     }
 }

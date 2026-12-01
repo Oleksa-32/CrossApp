@@ -17,7 +17,7 @@ public interface IAsyncOrderStore
     /// <summary>Замовлення разом із рядками або null, якщо такого id немає.</summary>
     Task<Order?> GetByIdAsync(string id, CancellationToken ct = default);
 
-    /// <summary>Додає нове замовлення; дубль id — InvalidOperationException.</summary>
+    /// <summary>Додає нове замовлення; дубль id — <see cref="DuplicateOrderException"/>.</summary>
     Task AddAsync(Order item, CancellationToken ct = default);
 
     /// <summary>Замінює збережений стан замовлення; невідомий id — InvalidOperationException.</summary>

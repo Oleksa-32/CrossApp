@@ -29,7 +29,6 @@ builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document,
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<BadRequestExceptionHandler>();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
-builder.Services.AddExceptionHandler<UniqueConstraintExceptionHandler>();
 builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();
 // Помилка прив'язки (кривий JSON) — виняток і в Production, щоб її оформив BadRequestExceptionHandler,
 // а не порожня відповідь 400.

@@ -70,22 +70,66 @@ public sealed class Order
     }
 
     /// <summary>
+    /// Нова чернетка з даних, що прийшли ззовні (POST в Api). Порушений інваріант даних —
+    /// <see cref="DomainValidationException"/> з назвою поля (Api → 400), а не ArgumentException,
+    /// яку Api мусив би вгадувати як «помилку клієнта» чи «помилку програміста» (лабораторна 13).
+    /// </summary>
+    public static Order CreateDraft(string id, string customerId, DateTime createdOn, IEnumerable<OrderLineDto> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        return Build(id, customerId, createdOn, lines);
+    }
+
+    /// <summary>
     /// Нова версія цього замовлення з тим самим номером (PUT в Api, лабораторна 10). Поточний
     /// об'єкт не змінюється: створюється інший, валідний з нуля, через ті самі Create і AddLine.
     /// Бізнес-правило варіанта: змінювати можна лише чернетку — підтверджене чи скасоване
-    /// замовлення дає <see cref="DomainException"/>, яку Api перетворює на 409 Conflict.
+    /// замовлення дає <see cref="DomainException"/>, яку Api перетворює на 409 Conflict;
+    /// некоректні нові дані — <see cref="DomainValidationException"/> (400).
     /// </summary>
     public Order Revise(string customerId, DateTime createdOn, IEnumerable<OrderLineDto> lines)
     {
         ArgumentNullException.ThrowIfNull(lines);
         EnsureDraft("змінювати замовлення");
-
-        Order revised = Create(Id, customerId, createdOn);
-        foreach (OrderLineDto line in lines)
-            revised.AddLine(line.ProductId, line.ProductName, line.UnitPrice, line.Quantity);
-
-        return revised;
+        return Build(Id, customerId, createdOn, lines);
     }
+
+    // Спільна збірка для CreateDraft і Revise: ті самі Create і AddLine, але ArgumentException
+    // з фабрик стає DomainValidationException з шляхом до поля — "CustomerId", "Lines[1].Quantity".
+    private static Order Build(string id, string customerId, DateTime createdOn, IEnumerable<OrderLineDto> lines)
+    {
+        Order order;
+        try
+        {
+            order = Create(id, customerId, createdOn);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new DomainValidationException(FieldOf(ex.ParamName), ex.Message, ex);
+        }
+
+        int index = 0;
+        foreach (OrderLineDto line in lines)
+        {
+            try
+            {
+                order.AddLine(line.ProductId, line.ProductName, line.UnitPrice, line.Quantity);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new DomainValidationException($"Lines[{index}].{FieldOf(ex.ParamName)}", ex.Message, ex);
+            }
+
+            index++;
+        }
+
+        return order;
+    }
+
+    // Ім'я параметра фабрики → назва властивості сутності: customerId → CustomerId.
+    private static string FieldOf(string? paramName) => string.IsNullOrEmpty(paramName)
+        ? nameof(Order)
+        : string.Concat(char.ToUpperInvariant(paramName[0]).ToString(), paramName[1..]);
 
     public void Confirm()
     {

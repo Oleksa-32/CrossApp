@@ -98,13 +98,15 @@ public sealed class EfOrderStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Add_DuplicateId_ThrowsInvalidOperation_WithUniqueViolationInside()
+    public async Task Add_DuplicateId_ThrowsDuplicateOrder_WithUniqueViolationInside()
     {
         await WithStoreAsync(store => store.AddAsync(SampleOrder()));
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        // Лабораторна 13: замість InvalidOperationException — доменний виняток з Core; причина з EF лишається всередині.
+        var ex = await Assert.ThrowsAsync<Core.DuplicateOrderException>(() =>
             WithStoreAsync(store => store.AddAsync(SampleOrder())));
 
+        Assert.Equal("O-0001", ex.OrderId);
         Assert.IsType<DbUpdateException>(ex.InnerException);
     }
 

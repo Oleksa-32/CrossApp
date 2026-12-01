@@ -6,7 +6,12 @@ namespace Core;
 /// методу лишається <see cref="ArgumentException"/>, технічна помилка (диск, мережа) —
 /// IOException і подібні: їх не маскують як доменні.
 /// </summary>
-public sealed class DomainException : Exception
+/// <remarks>
+/// Лабораторна 13: клас більше не sealed — від нього походять уточнення
+/// <see cref="DomainValidationException"/> і <see cref="DuplicateOrderException"/>. Api перекладає
+/// всю ієрархію в HTTP-статус одним обробником, а Core про HTTP не знає нічого.
+/// </remarks>
+public class DomainException : Exception
 {
     public DomainException(string message) : base(message) { }
 
