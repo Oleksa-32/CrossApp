@@ -2526,6 +2526,7 @@ git branch --show-current && git log --oneline -1
 
 
 
+
 1. Міграція InitialCreate
 git ls-files src/Infrastructure/Migrations
 
@@ -2579,3 +2580,176 @@ Program.cs:55: AddScoped<IAsyncOrderStore, EfOrderStore>().
 
 6. *.db у .gitignore,
 git check-ignore -v src/Api/data/app.db
+
+
+
+
+dotnet run --project src/Api --urls http://localhost:5080
+dotnet run --project src/Web --urls http://localhost:5090
+
+
+
+
+
+
+
+
+
+
+
+```bash
+dotnet run --project src/Api --urls http://localhost:5080
+dotnet run --project src/Web --urls http://localhost:5090
+```
+
+### 1. Список записів з Api; створення і редагування працюють end-to-end до БД
+
+```bash
+curl -s http://localhost:5080/api/orders
+sqlite3 -header -column src/Api/data/app.db "select * from Orders; select * from OrderLines;"
+```
+
+Scalar: http://localhost:5080/scalar/v1
+
+Почати з порожньої БД (Api у Development сам застосує міграцію під час старту):
+
+```bash
+rm -f src/Api/data/app.db src/Api/data/app.db-shm src/Api/data/app.db-wal
+```
+
+### 2. Обробка 400, 404 і недоступного Api видима користувачеві
+
+400 — невалідне тіло запиту:
+
+```bash
+curl -s -X POST http://localhost:5080/api/orders -H "Content-Type: application/json" \
+  -d '{"customer":"","lines":[{"productId":"","productName":"Цемент","unitPrice":185,"quantity":-1}]}'
+```
+
+404 — неіснуючий id: http://localhost:5090/orders/O-NOPE0000
+
+У коді показати:
+
+- `src/Web/Services/OrdersApiClient.cs`:
+  - рядок 86 — `catch (HttpRequestException)`, тобто недоступний Api;
+  - рядок 80 — тайм-аут;
+  - рядки 108 / 111 / 113 — обробка 400 / 404 / 409.
+- `src/Web/Components/Shared/ServerValidator.cs` — `DisplayErrors` (рядок 46) і `Resolve` (рядок 79): ключ `Lines[0].Quantity` перетворюється на конкретне поле форми.
+- `src/Web/Components/Pages/OrderEdit.razor`:
+  - рядок 23 — блок «не знайдено»;
+  - рядок 271 — виклик `DisplayErrors`;
+  - рядки 70 і 72 — `DataAnnotationsValidator` і `ServerValidator`;
+  - рядок 127 — `ValidationMessage` біля поля кількості.
+
+Тести:
+
+```bash
+dotnet test tests/Web.Tests --filter "FullyQualifiedName~OrdersApiClientTests"
+dotnet test tests/Web.Tests --filter "FullyQualifiedName~WebToApiContractTests"
+```
+
+### 4. Базова адреса Api і CORS-origin у конфігурації та README
+
+Свій origin — у відповіді є `Access-Control-Allow-Origin: http://localhost:5090`:
+
+```bash
+curl -si -X OPTIONS http://localhost:5080/api/orders -H "Origin: http://localhost:5090" -H "Access-Control-Request-Method: PUT"
+```
+
+Чужий origin — заголовка `Access-Control-Allow-Origin` немає:
+
+```bash
+curl -si -X OPTIONS http://localhost:5080/api/orders -H "Origin: http://evil.example" -H "Access-Control-Request-Method: PUT"
+```
+
+Адресу Api можна підмінити без зміни коду:
+
+```bash
+Api__BaseUrl=http://localhost:5999 dotnet run --project src/Web
+```
+
+У коді показати:
+
+- `src/Web/appsettings.json:11` — `Api:BaseUrl`;
+- `src/Web/Program.cs:19` — читання `Api:BaseUrl`, рядок 30 — `AddHttpClient<OrdersApiClient>`, рядок 32 — `BaseAddress`;
+- `src/Api/appsettings.json:16` — `Cors:WebOrigin`;
+- `src/Api/Program.cs:70–75` — `AddCors`, рядок 91 — `UseCors`, рядок 101 — `MapOrders` (CORS підключено перед маршрутами);
+- README, розділ «Blazor-клієнт до власного Api (лабораторна 12)», підрозділи «Ключі конфігурації» та «CORS».
+
+### 5. Обраний режим Blazor названий і пояснений; Web не залежить від Infrastructure
+
+Web посилається лише на `Contracts`:
+
+```bash
+dotnet list src/Web reference
+```
+
+Серед пакетів Web немає EF Core і SQLite (команда нічого не виводить):
+
+```bash
+dotnet list src/Web package --include-transitive | grep -i -E "entity|sqlite"
+```
+
+У коді показати:
+
+- `src/Web/Components/App.razor:14, 18, 29` — глобальний `InteractiveServerRenderMode(prerender: false)`;
+- `src/Web/Web.csproj:14` — єдине посилання, на `Contracts`;
+- `src/Web/Program.cs`, рядки 1–9 — коментар про режим і відсутність доступу до БД;
+- README — підрозділ «Де виконується код: Interactive Server».
+
+### 6. dotnet build і dotnet test зелені; коміт lab12
+
+```bash
+dotnet build
+dotnet test
+```
+
+### Дод. 1. Видалення з підтвердженням і оновлення списку без перезавантаження
+
+У браузері: http://localhost:5090/orders → «Видалити» на будь-якому рядку → відкриється діалог із номером, клієнтом і сумою → «Видалити».
+
+- Рядок зникає, лічильник «Знайдено: N» зменшується, з'являється банер «Замовлення … видалено».
+- Сторінка не перезавантажується: адреса не змінюється, F5 не потрібен.
+- «Скасувати» або Escape закривають діалог без видалення.
+
+У терміналі Api: `DELETE /api/orders/O-… - 204`, одразу за ним `GET /api/orders?page=1&pageSize=10… - 200`.
+
+У коді показати:
+
+- `src/Web/Components/Shared/ConfirmDialog.razor` — діалог;
+- `src/Web/Components/Pages/Orders.razor:119` — підключення діалогу, рядок 275 — `DeleteConfirmedAsync`, рядок 292 — `await LoadAsync()` (повторний запит до Api замість перезавантаження сторінки).
+
+### Дод. 2. Пошук і сортування на боці Api (query-параметри)
+
+Через Api. Від найбільшої суми:
+
+```bash
+curl -s "http://localhost:5080/api/orders?sort=-total"
+```
+
+Пошук «миш» кирилицею, від найменшої суми:
+
+```bash
+curl -s "http://localhost:5080/api/orders?sort=total&search=%D0%BC%D0%B8%D1%88"
+```
+
+Невідомий ключ сортування дає 400 з полем `Sort`:
+
+```bash
+curl -s "http://localhost:5080/api/orders?sort=price"
+```
+
+У браузері: набрати «цем» у полі пошуку, потім клікнути заголовок «Сума» (▲, повторний клік — ▼) або вибрати варіант у списку «Сортування». У терміналі Api видно запити `…&search=…&sort=-total`, тобто фільтрує й сортує сервер, а не UI.
+
+Що сортування йде в SQL: у терміналі Api (у Development SQL виводиться в журнал) з'явиться
+`ORDER BY (SELECT COALESCE(SUM(CAST("o0"."UnitPrice" AS REAL) * …)) DESC, "o"."Id" … LIMIT`.
+
+У коді показати:
+
+- `src/Contracts/OrderQuery.cs` — `OrderSortKeys` (`createdAt`, `id`, `customer`, `total`, префікс `-`);
+- `src/Api/Contracts/ListOrdersQuery.cs:21` — параметр `sort`, рядок 32 — `ParseSort`;
+- `src/Api/Validation/ListOrdersQueryValidator.cs:25–28` — невідомий ключ → 400;
+- `src/Core/Abstractions/OrderSort.cs` — тип сортування в Core;
+- `src/Infrastructure/EfOrderStore.cs:38` — виклик, рядок 55 — `ApplySort`, рядки 64–66 — сортування за сумою;
+- `src/Web/Services/OrderListQuery.cs` — UI лише складає рядок запиту;
+- `src/Web/Components/Pages/Orders.razor:76` — клікабельний заголовок «Сума», рядок 192 — пошук.
