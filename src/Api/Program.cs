@@ -1,4 +1,5 @@
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using Api;
 using Api.Endpoints;
 using Api.Errors;
@@ -23,7 +24,10 @@ builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document,
 }));
 
 // Помилки — у форматі RFC 9457. Обробники перевіряються в порядку реєстрації.
-builder.Services.AddProblemDetails();
+// instance (RFC 9457) — шлях запиту, на якому сталася помилка; traceId дописує сам ASP.NET Core.
+// Так кожна відповідь-помилка (400, 404, 409, 415, 500) має однаковий набір полів.
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+    context.ProblemDetails.Instance ??= context.HttpContext.Request.Path);
 builder.Services.AddExceptionHandler<BadRequestExceptionHandler>();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();
@@ -31,10 +35,15 @@ builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();
 // а не порожня відповідь 400.
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
 
-// Кирилиця, апостроф і тире у відповідях як є ("обов'язковий"), а не '…; назви полів —
-// camelCase (типово). Relaxed-екранування безпечне: відповідь — application/json, у HTML її не вбудовують.
+// Формат JSON контракту — явно, а не «як вийде за замовчуванням» (лабораторна 13, завдання 2.1):
+// імена полів camelCase ("customer", "lineTotal"), кирилиця й апостроф як є ("обов'язковий"), а не \u….
+// Relaxed-екранування безпечне: відповідь — application/json, у HTML її не вбудовують.
 builder.Services.ConfigureHttpJsonOptions(options =>
-    options.SerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
+{
+    options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+    options.SerializerOptions.DictionaryKeyPolicy = null;   // ключі errors — як шлях до поля: "Lines[0].Quantity"
+    options.SerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
+});
 
 // Сховище (лабораторні 11, 13): AppDbContext + EfOrderStore реєструє сам шар Infrastructure. Тут видно
 // лише, ЯКУ реалізацію обрано; як вона влаштована (EF Core, SQLite, рядок ConnectionStrings:AppDb) —

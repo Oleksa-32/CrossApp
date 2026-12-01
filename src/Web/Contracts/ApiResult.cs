@@ -30,9 +30,15 @@ public sealed record ApiResult<T>(
 /// Тіло помилки Api у форматі RFC 9457 (ProblemDetails / ValidationProblemDetails). Імена полів JSON —
 /// camelCase, а System.Net.Http.Json читає їх без урахування регістру, тож атрибути не потрібні.
 /// </summary>
+/// <remarks>
+/// Лабораторна 13: Api віддає цей формат для КОЖНОЇ помилки (400, 404, 409, 415, 500), тож Web має
+/// один розбір замість окремих гілок під текст винятку чи HTML-сторінку помилки.
+/// </remarks>
 public sealed record ProblemResponse(
+    string? Type,
     string? Title,
     string? Detail,
     int? Status,
+    string? Instance,
     Dictionary<string, string[]>? Errors,
     string? TraceId);
