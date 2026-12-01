@@ -9,6 +9,9 @@
   <ItemGroup>
     <PackageReference Include="FluentValidation" Version="11.*" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.*" />
+    <!-- Не для коду Api (він EF не використовує), а для інструмента dotnet ef: startup-проєкт src/Api
+         має посилатися на .Design, інакше «Your startup project 'Api' doesn't reference
+         Microsoft.EntityFrameworkCore.Design». PrivateAssets=all — у збірку й publish пакет не потрапляє. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.*">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>

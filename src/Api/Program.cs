@@ -4,16 +4,14 @@ using Api.Contracts;
 using Api.Endpoints;
 using Api.Errors;
 using Api.Validation;
-using Core.Abstractions;
 using Core.Configuration;
 using FluentValidation;
 using Infrastructure;
-using Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
-// Composition root Api (лабораторні 10–12): лише реєстрація сервісів і маршрутів, без бізнес-логіки.
-// Залежності: Api → Infrastructure → Core, Api → Contracts. Core не знає ні про EF Core, ні про ASP.NET.
+// Composition root Api (лабораторні 10–13): лише реєстрація сервісів і маршрутів, без бізнес-логіки.
+// Залежності: Api → Infrastructure → Core, Api → Contracts. Core не знає ні про EF Core, ні про ASP.NET;
+// з лабораторної 13 і Api не згадує EF Core: AddOrderPersistence — єдина точка входу в Infrastructure.
 // Blazor-клієнт src/Web (тиждень 12) бачить лише HTTP-контракт: маршрути і JSON з CrossApp.Contracts.
 var builder = WebApplication.CreateBuilder(args);
 
@@ -39,20 +37,10 @@ builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadReq
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
 
-// Сховище (лабораторна 11): SQLite через EF Core. Рядок підключення — ConnectionStrings:AppDb
-// (appsettings, змінна ConnectionStrings__AppDb, --ConnectionStrings:AppDb=…); відносний шлях — від
-// ContentRootPath. Конфігурацію читає фабрика опцій, тобто після того, як свої джерела додали всі
-// (зокрема WebApplicationFactory у тестах). Опції будуються один раз (optionsLifetime: Singleton),
-// а сам DbContext — Scoped: свій екземпляр на кожен HTTP-запит, бо він не потокобезпечний.
-builder.Services.AddDbContext<AppDbContext>(
-    (services, options) => options.UseSqlite(SqliteConnectionStrings.Resolve(
-        services.GetRequiredService<IConfiguration>().GetConnectionString("AppDb"),
-        services.GetRequiredService<IHostEnvironment>().ContentRootPath)),
-    contextLifetime: ServiceLifetime.Scoped,
-    optionsLifetime: ServiceLifetime.Singleton);
-// Абстракція — з Core (IAsyncOrderStore), реалізація — з Infrastructure (EfOrderStore).
-// Scoped, як і контекст, від якого вона залежить (Singleton з Scoped-залежністю — captive dependency).
-builder.Services.AddScoped<IAsyncOrderStore, EfOrderStore>();
+// Сховище (лабораторні 11, 13): AppDbContext + EfOrderStore реєструє сам шар Infrastructure. Тут видно
+// лише, ЯКУ реалізацію обрано; як вона влаштована (EF Core, SQLite, рядок ConnectionStrings:AppDb) —
+// деталь Infrastructure. Обробники маршрутів отримують з DI абстракцію Core — IAsyncOrderStore.
+builder.Services.AddOrderPersistence();
 
 // Валідатори, годинник і налаштування — Singleton: без стану запиту. Orders:Currency — IOptions.
 builder.Services.AddSingleton(TimeProvider.System);
@@ -75,15 +63,10 @@ builder.Services.AddCors(options => options.AddPolicy(CorsPolicies.Web, policy =
 
 var app = builder.Build();
 
-// Схема БД — лише міграціями. У Development вони застосовуються під час старту (зручно на захисті),
-// у Production — окремим кроком: dotnet ef database update / migrations script / bundle.
-using (IServiceScope scope = app.Services.CreateScope())
-{
-    AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    app.Logger.LogInformation("База даних SQLite: {DataSource}", db.Database.GetDbConnection().DataSource);
-    if (app.Environment.IsDevelopment())
-        db.Database.Migrate();
-}
+// Схема БД — лише міграціями: у Development вони застосовуються під час старту (зручно на захисті),
+// у Production — окремим кроком розгортання.
+string dataSource = app.Services.InitializeOrderDatabase(applyMigrations: app.Environment.IsDevelopment());
+app.Logger.LogInformation("База даних SQLite: {DataSource}", dataSource);
 
 app.UseExceptionHandler();     // виняток → ProblemDetails без stack trace
 app.UseStatusCodePages();      // порожні 404/405/415 → теж ProblemDetails
