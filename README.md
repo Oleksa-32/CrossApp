@@ -2743,7 +2743,7 @@ dotnet run --project src/Web --urls http://localhost:5090
 ### 1. Список записів з Api; створення і редагування працюють end-to-end до БД
 
 ```bash
-curl -s http://localhost:5080/api/orders
+curl -s http://localhost:5080/api/v1/orders
 sqlite3 -header -column src/Api/data/app.db "select * from Orders; select * from OrderLines;"
 ```
 
@@ -2760,7 +2760,7 @@ rm -f src/Api/data/app.db src/Api/data/app.db-shm src/Api/data/app.db-wal
 400 — невалідне тіло запиту:
 
 ```bash
-curl -s -X POST http://localhost:5080/api/orders -H "Content-Type: application/json" \
+curl -s -X POST http://localhost:5080/api/v1/orders -H "Content-Type: application/json" \
   -d '{"customer":"","lines":[{"productId":"","productName":"Цемент","unitPrice":185,"quantity":-1}]}'
 ```
 
@@ -2791,13 +2791,13 @@ dotnet test tests/Web.Tests --filter "FullyQualifiedName~WebToApiContractTests"
 Свій origin — у відповіді є `Access-Control-Allow-Origin: http://localhost:5090`:
 
 ```bash
-curl -si -X OPTIONS http://localhost:5080/api/orders -H "Origin: http://localhost:5090" -H "Access-Control-Request-Method: PUT"
+curl -si -X OPTIONS http://localhost:5080/api/v1/orders -H "Origin: http://localhost:5090" -H "Access-Control-Request-Method: PUT"
 ```
 
 Чужий origin — заголовка `Access-Control-Allow-Origin` немає:
 
 ```bash
-curl -si -X OPTIONS http://localhost:5080/api/orders -H "Origin: http://evil.example" -H "Access-Control-Request-Method: PUT"
+curl -si -X OPTIONS http://localhost:5080/api/v1/orders -H "Origin: http://evil.example" -H "Access-Control-Request-Method: PUT"
 ```
 
 Адресу Api можна підмінити без зміни коду:
@@ -2850,7 +2850,7 @@ dotnet test
 - Сторінка не перезавантажується: адреса не змінюється, F5 не потрібен.
 - «Скасувати» або Escape закривають діалог без видалення.
 
-У терміналі Api: `DELETE /api/orders/O-… - 204`, одразу за ним `GET /api/orders?page=1&pageSize=10… - 200`.
+У терміналі Api: `DELETE /api/v1/orders/O-… - 204`, одразу за ним `GET /api/v1/orders?page=1&pageSize=10… - 200`.
 
 У коді показати:
 
@@ -2862,19 +2862,19 @@ dotnet test
 Через Api. Від найбільшої суми:
 
 ```bash
-curl -s "http://localhost:5080/api/orders?sort=-total"
+curl -s "http://localhost:5080/api/v1/orders?sort=-total"
 ```
 
 Пошук «миш» кирилицею, від найменшої суми:
 
 ```bash
-curl -s "http://localhost:5080/api/orders?sort=total&search=%D0%BC%D0%B8%D1%88"
+curl -s "http://localhost:5080/api/v1/orders?sort=total&search=%D0%BC%D0%B8%D1%88"
 ```
 
 Невідомий ключ сортування дає 400 з полем `Sort`:
 
 ```bash
-curl -s "http://localhost:5080/api/orders?sort=price"
+curl -s "http://localhost:5080/api/v1/orders?sort=price"
 ```
 
 У браузері: набрати «цем» у полі пошуку, потім клікнути заголовок «Сума» (▲, повторний клік — ▼) або вибрати варіант у списку «Сортування». У терміналі Api видно запити `…&search=…&sort=-total`, тобто фільтрує й сортує сервер, а не UI.
