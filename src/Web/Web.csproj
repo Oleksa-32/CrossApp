@@ -5,8 +5,6 @@
        ні EF Core, ні рядка підключення до БД тут немає. Дані — тільки через HTTP до Api. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
   </PropertyGroup>
 

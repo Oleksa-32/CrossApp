@@ -1,3 +1,4 @@
+using System.Globalization;
 using Core.Domain;
 using Core.Dto;
 
@@ -85,7 +86,7 @@ public static class SampleData
             foreach (string line in lines.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 string[] parts = line.Split('×');
-                order.AddLine(products[parts[0]], int.Parse(parts[1]));
+                order.AddLine(products[parts[0]], int.Parse(parts[1], CultureInfo.InvariantCulture));
             }
 
             if (status == OrderStatus.Confirmed)

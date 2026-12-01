@@ -39,7 +39,7 @@ public sealed class EfOrderStoreTests : IDisposable
         return await action(new EfOrderStore(db));
     }
 
-    private Task WithStoreAsync(Func<EfOrderStore, Task> action) =>
+    private Task<bool> WithStoreAsync(Func<EfOrderStore, Task> action) =>
         WithStoreAsync(async store => { await action(store); return true; });
 
     private static Order SampleOrder(string id = "O-0001", string customer = "C-001")

@@ -12,6 +12,7 @@ public static class ProductJsonImporter
 {
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true };
 
+    /// <param name="path">Шлях до JSON-файлу.</param>
     /// <param name="onSkipped">Як у ProductCsvImporter.Load: опис кожного пропущеного елемента.</param>
     public static ImportResult<ProductDto> Load(string path, Action<string>? onSkipped = null)
     {

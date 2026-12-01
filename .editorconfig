@@ -106,8 +106,15 @@ dotnet_diagnostic.CA1873.severity = suggestion
 # XML-коментарі потрібні для IDE0005, але не для кожного публічного члена.
 dotnet_diagnostic.CS1591.severity = none
 
+# CA1716: «Shared» — ключове слово VB. Web — застосунок, а не бібліотека, споживачів на VB у нього
+# немає, а перейменування теки Components/Shared — шаблон Blazor — лише заплутало б структуру.
+[src/Web/**.cs]
+dotnet_diagnostic.CA1716.severity = none
+
 # Тести: імена Method_State_Expected з підкресленнями — конвенція xUnit (CA1707);
 # ConfigureAwait у тестах не потрібен — у xUnit немає SynchronizationContext UI (CA2007).
 [tests/**.cs]
 dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA2007.severity = none
+# Очікувані значення в Assert читаються краще прямо в рядку перевірки, ніж у static readonly полі.
+dotnet_diagnostic.CA1861.severity = none

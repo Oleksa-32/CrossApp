@@ -33,11 +33,11 @@ public sealed record OrderPageQuery(int Page = 1, int PageSize = 20, string? Sea
         IQueryable<Order> filtered = source;
         if (!string.IsNullOrWhiteSpace(Search))
         {
-            string term = Search.Trim().ToUpperInvariant();
+            string term = Search.Trim();
             filtered = filtered.Where(order =>
-                order.Id.ToUpper().Contains(term) ||
-                order.CustomerId.ToUpper().Contains(term) ||
-                order.Lines.Any(line => line.ProductName.ToUpper().Contains(term)));
+                order.Id.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                order.CustomerId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                order.Lines.Any(line => line.ProductName.Contains(term, StringComparison.OrdinalIgnoreCase)));
         }
 
         int total = filtered.Count();

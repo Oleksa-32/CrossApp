@@ -265,7 +265,7 @@ public sealed class OrderEndpointsTests : IDisposable
     /// <summary>Сховище, що завжди падає: перевірка, що деталі винятку не доходять до клієнта.</summary>
     private sealed class ThrowingStore : IAsyncOrderStore
     {
-        private static Exception Boom() => new InvalidOperationException("секретний шлях /Users/admin/db");
+        private static InvalidOperationException Boom() => new InvalidOperationException("секретний шлях /Users/admin/db");
 
         public Task<PagedResult<Order>> QueryAsync(OrderPageQuery query, CancellationToken ct = default) => throw Boom();
         public Task<Order?> GetByIdAsync(string id, CancellationToken ct = default) => throw Boom();

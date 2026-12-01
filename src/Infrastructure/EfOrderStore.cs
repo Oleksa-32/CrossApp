@@ -28,10 +28,15 @@ public sealed class EfOrderStore(AppDbContext db) : IAsyncOrderStore
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             string term = query.Search.Trim().ToUpperInvariant();
+            // Це не виклик .NET, а вираз для SQL: EF перекладає ToUpper() в upper() SQLite (з Unicode —
+            // SqliteUnicodeFunctions). Перевантаження з CultureInfo / StringComparison, яких просять
+            // CA1304/CA1311/CA1862, у SQL не перекладаються — запит упав би під час виконання.
+#pragma warning disable CA1304, CA1311, CA1862
             rows = rows.Where(order =>
                 order.Id.ToUpper().Contains(term) ||
                 order.CustomerId.ToUpper().Contains(term) ||
                 order.Lines.Any(line => line.ProductName.ToUpper().Contains(term)));
+#pragma warning restore CA1304, CA1311, CA1862
         }
 
         int total = await rows.CountAsync(ct);

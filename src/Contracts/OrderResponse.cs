@@ -29,6 +29,9 @@ public sealed record OrderLineResponse(
     decimal LineTotal);
 
 /// <summary>Відповідь GET /api/orders/{id}/total (маршрут варіанта «Замовлення»).</summary>
+/// <param name="Id">Номер замовлення.</param>
+/// <param name="LinesCount">Кількість рядків.</param>
+/// <param name="Total">Сума замовлення, обчислена доменом.</param>
 /// <param name="Currency">Валюта з конфігурації Orders:Currency (лабораторна 9).</param>
 public sealed record OrderTotalResponse(string Id, int LinesCount, decimal Total, string Currency);
 
