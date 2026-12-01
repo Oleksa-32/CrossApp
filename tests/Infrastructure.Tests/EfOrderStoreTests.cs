@@ -1,6 +1,5 @@
 using Core.Abstractions;
 using Core.Domain;
-using Infrastructure;
 using Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -40,7 +39,7 @@ public sealed class EfOrderStoreTests : IDisposable
         return await action(new EfOrderStore(db));
     }
 
-    private Task WithStoreAsync(Func<EfOrderStore, Task> action) =>
+    private Task<bool> WithStoreAsync(Func<EfOrderStore, Task> action) =>
         WithStoreAsync(async store => { await action(store); return true; });
 
     private static Order SampleOrder(string id = "O-0001", string customer = "C-001")
@@ -99,13 +98,15 @@ public sealed class EfOrderStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Add_DuplicateId_ThrowsInvalidOperation_WithUniqueViolationInside()
+    public async Task Add_DuplicateId_ThrowsDuplicateOrder_WithUniqueViolationInside()
     {
         await WithStoreAsync(store => store.AddAsync(SampleOrder()));
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        // Лабораторна 13: замість InvalidOperationException — доменний виняток з Core; причина з EF лишається всередині.
+        var ex = await Assert.ThrowsAsync<Core.DuplicateOrderException>(() =>
             WithStoreAsync(store => store.AddAsync(SampleOrder())));
 
+        Assert.Equal("O-0001", ex.OrderId);
         Assert.IsType<DbUpdateException>(ex.InnerException);
     }
 

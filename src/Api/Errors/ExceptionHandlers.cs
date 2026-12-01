@@ -12,17 +12,17 @@ namespace Api.Errors;
 /// </summary>
 public sealed class BadRequestExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
 {
-    public async ValueTask<bool> TryHandleAsync(HttpContext http, Exception exception, CancellationToken ct)
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
         if (exception is not BadHttpRequestException badRequest)
             return false;
 
-        http.Response.StatusCode = badRequest.StatusCode;   // 400, а для іншого Content-Type — 415
+        httpContext.Response.StatusCode = badRequest.StatusCode;   // 400, а для іншого Content-Type — 415
         ProblemDetails problem = badRequest.InnerException is JsonException { Path: { } path }
             ? new ValidationProblemDetails(new Dictionary<string, string[]>
-                {
-                    [path] = ["Значення має неправильний тип або формат."]
-                })
+            {
+                [path] = ["Значення має неправильний тип або формат."]
+            })
             : new ProblemDetails();
 
         problem.Status = badRequest.StatusCode;
@@ -34,71 +34,52 @@ public sealed class BadRequestExceptionHandler(IProblemDetailsService problemDet
             _ => "Тіло запиту відсутнє або параметр маршруту чи рядка запиту має неправильний формат."
         };
 
-        return await problemDetails.TryWriteAsync(new ProblemDetailsContext { HttpContext = http, ProblemDetails = problem });
+        return await problemDetails.TryWriteAsync(new ProblemDetailsContext { HttpContext = httpContext, ProblemDetails = problem });
     }
 }
 
 /// <summary>
-/// Додаткове завдання 3: порушене бізнес-правило (PUT підтвердженого замовлення, повторне
-/// підтвердження) — це не помилка сервера, а конфлікт із поточним станом ресурсу: 409 Conflict.
-/// Повідомлення DomainException написане для людини, тому його можна показати як detail.
+/// Єдиний переклад доменних винятків з Core у HTTP (лабораторна 13, завдання 2.3). Core кидає
+/// винятки своєю мовою, а статус обирає лише цей обробник — тим самим форматом ProblemDetails:
+/// <list type="bullet">
+/// <item><see cref="DomainValidationException"/> — дані порушують інваріант сутності → 400 з errors[поле];</item>
+/// <item><see cref="DuplicateOrderException"/> — номер уже зайнятий → 409;</item>
+/// <item>будь-який інший <see cref="DomainException"/> — дія недопустима в поточному стані → 409.</item>
+/// </list>
+/// Повідомлення доменних винятків написані для людини, тому їх можна показати як detail.
 /// </summary>
 public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
 {
-    public async ValueTask<bool> TryHandleAsync(HttpContext http, Exception exception, CancellationToken ct)
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
         if (exception is not DomainException domain)
             return false;
 
-        http.Response.StatusCode = StatusCodes.Status409Conflict;
-        return await problemDetails.TryWriteAsync(new ProblemDetailsContext
+        ProblemDetails problem = domain switch
         {
-            HttpContext = http,
-            ProblemDetails = new ProblemDetails
+            DomainValidationException invalid => new ValidationProblemDetails(
+                new Dictionary<string, string[]> { [invalid.Field] = [invalid.Message] })
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Дані не відповідають правилам домену.",
+                Detail = invalid.Message
+            },
+            DuplicateOrderException duplicate => new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "Запис з таким ключем уже існує.",
+                Detail = duplicate.Message
+            },
+            _ => new ProblemDetails
             {
                 Status = StatusCodes.Status409Conflict,
                 Title = "Конфлікт із поточним станом замовлення.",
                 Detail = domain.Message
             }
-        });
-    }
-}
+        };
 
-/// <summary>
-/// Лабораторна 11: порушення UNIQUE / PRIMARY KEY у SQLite (SQLITE_CONSTRAINT = 19) — це конфлікт
-/// із даними, що вже є в базі, а не збій сервера: 409 замість 500 з текстом «UNIQUE constraint failed».
-/// Виняток шукається по ланцюжку InnerException: EfOrderStore загортає DbUpdateException в
-/// InvalidOperationException за контрактом IAsyncOrderStore. Назви таблиць і SQL клієнт не бачить.
-/// </summary>
-public sealed class UniqueConstraintExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
-{
-    public async ValueTask<bool> TryHandleAsync(HttpContext http, Exception exception, CancellationToken ct)
-    {
-        if (!IsUniqueViolation(exception))
-            return false;
-
-        http.Response.StatusCode = StatusCodes.Status409Conflict;
-        return await problemDetails.TryWriteAsync(new ProblemDetailsContext
-        {
-            HttpContext = http,
-            ProblemDetails = new ProblemDetails
-            {
-                Status = StatusCodes.Status409Conflict,
-                Title = "Запис з таким ключем уже існує.",
-                Detail = "Дані конфліктують із наявним записом у базі. Оновіть дані й повторіть запит."
-            }
-        });
-    }
-
-    private static bool IsUniqueViolation(Exception? exception)
-    {
-        for (; exception is not null; exception = exception.InnerException)
-        {
-            if (exception is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19, SqliteExtendedErrorCode: 1555 or 2067 })
-                return true;
-        }
-
-        return false;
+        httpContext.Response.StatusCode = problem.Status!.Value;
+        return await problemDetails.TryWriteAsync(new ProblemDetailsContext { HttpContext = httpContext, ProblemDetails = problem });
     }
 }
 
@@ -109,14 +90,14 @@ public sealed class UniqueConstraintExceptionHandler(IProblemDetailsService prob
 public sealed class UnhandledExceptionHandler(IProblemDetailsService problemDetails, ILogger<UnhandledExceptionHandler> logger)
     : IExceptionHandler
 {
-    public async ValueTask<bool> TryHandleAsync(HttpContext http, Exception exception, CancellationToken ct)
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
-        logger.LogError(exception, "Необроблена помилка під час {Method} {Path}", http.Request.Method, http.Request.Path);
+        logger.LogError(exception, "Необроблена помилка під час {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
 
-        http.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext
         {
-            HttpContext = http,
+            HttpContext = httpContext,
             ProblemDetails = new ProblemDetails
             {
                 Status = StatusCodes.Status500InternalServerError,

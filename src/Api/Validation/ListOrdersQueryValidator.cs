@@ -1,4 +1,4 @@
-using Api.Contracts;
+using Api.Endpoints;
 using Core.Abstractions;
 using FluentValidation;
 

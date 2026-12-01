@@ -5,6 +5,32 @@
 
 Студент: Грабань Олекса Андрійович, група ФЕІ-32.
 
+## Архітектура
+
+Залежності спрямовані **всередину** — до доменної моделі. Зовнішній шар знає про внутрішній, навпаки — ніколи
+(перевіряють тести-«вартові» `*/ArchitectureTests.cs`, лабораторна 13):
+
+```
+Core            нічого з наших проєктів не використовує; жодного NuGet-пакета (домен, інтерфейси сховищ, доменні винятки)
+Infrastructure  -> Core                  EF Core + SQLite: AppDbContext, міграції, EfOrderStore : IAsyncOrderStore
+Contracts       нічого не використовує   HTTP-контракт: DTO запитів/відповідей, маршрут /api/v1/orders
+Api             -> Core, Infrastructure, Contracts   Minimal API, мапінг DTO ↔ домен, ProblemDetails, DI (composition root)
+Cli             -> Core                  консольний клієнт; працює з файлом JSON, а не з БД, тому Infrastructure не потрібна
+Web             -> Contracts             Blazor-клієнт; дані — лише HTTP-запитами до Api
+Core.Tests      -> Core;   Infrastructure.Tests -> Infrastructure;   Api.Tests -> Api;   Web.Tests -> Web (+ Api для контрактних тестів)
+```
+
+Інверсія залежностей: `Core.Abstractions.IAsyncOrderStore` оголошено в Core, реалізує його
+`Infrastructure.EfOrderStore`, склеює `Api/Program.cs` викликом `builder.Services.AddOrderPersistence()`
+(`src/Infrastructure/DependencyInjection.cs`). Заміна SQLite на PostgreSQL змінить лише Infrastructure і конфігурацію.
+
+Міграції (DbContext — в Infrastructure, конфігурація й рядок підключення — у стартовому проєкті Api):
+
+```bash
+dotnet ef migrations add <Name> --project src/Infrastructure --startup-project src/Api
+dotnet ef database update --project src/Infrastructure --startup-project src/Api
+```
+
 ## Структура solution
 
 ```
@@ -12,10 +38,14 @@ CrossApp/
   CrossApp.sln
   README.md
   .gitignore
+  .editorconfig             єдиний стиль коду й severity аналізаторів (тиждень 13)
+  Directory.Build.props     спільні LangVersion, Nullable, аналізатори, TreatWarningsAsErrors (тиждень 13)
   src/
     Core/                   бібліотека класів (net8.0;net10.0)
       Core.csproj
-      DomainException.cs    порушення бізнес-правила (тиждень 8)
+      DomainException.cs    порушення бізнес-правила (тиждень 8); з тижня 13 — база ієрархії → 409
+      DomainValidationException.cs  дані порушують інваріант сутності, Field = "Lines[0].Quantity" → 400 (тиждень 13)
+      DuplicateOrderException.cs    номер замовлення вже зайнятий → 409 (тиждень 13)
       EnvironmentInfo.cs    EnvironmentReport + EnvironmentInfo.Collect()
       Dto/                  record-типи формату даних (тиждень 3)
         ProductDto.cs       рядок прайса: Id, Name, Price, Note?
@@ -28,7 +58,7 @@ CrossApp/
         ProductJsonImporter.cs  той самий ImportResult на System.Text.Json
         MixedCsvImporter.cs     різнорідні рядки за префіксом типу P / C
       Domain/               сутності з поведінкою та інваріантами (тиждень 4)
-        Order.cs            замовлення: Create, AddLine, Confirm, Cancel, Revise (тиждень 10), ToDto/FromDto
+        Order.cs            замовлення: Create, CreateDraft (тиждень 13), AddLine, Confirm, Cancel, Revise, ToDto/FromDto; Total
         OrderLine.cs        рядок замовлення; створює і змінює лише Order
         OrderStatus.cs      Draft / Confirmed / Cancelled
         Product.cs          товар каталогу: Create, ChangePrice, ToDto/FromDto
@@ -47,7 +77,6 @@ CrossApp/
         FileOrderStore.cs       кеш + JSON-файл, запис після кожної зміни; шлях — з конфігурації (тиждень 9)
         OrderJsonFile.cs        формат файлу колекції: camelCase, кирилиця без \uXXXX, атомарний запис (тиждень 9)
         CachingOrderStore.cs    декоратор над будь-яким IOrderStore (додаткове завдання)
-        SynchronizedOrderStore.cs  IOrderStore → IAsyncOrderStore: SemaphoreSlim, копії замовлень (тиждень 10)
         JsonOrderImporter.cs    async-читання JSON: FileStream(useAsync), DeserializeAsync (тиждень 8)
         ProgressReadStream.cs   відсоток прочитаного файлу для IProgress<int> (тиждень 8, додатково)
       Events/               дані доменних подій (тиждень 6)
@@ -57,7 +86,7 @@ CrossApp/
         OrderService.cs     CreateOrder / AddLine / Confirm / Cancel / Find / Search + event Changed;
                             ImportAsync / ImportStreamAsync / WithTimeoutAsync (тиждень 8)
       Reports/              звіти LINQ to Objects (тиждень 7)
-        OrderRow.cs         record-DTO рядка звіту про замовлення
+        OrderReportRow.cs   record-DTO рядка звіту про замовлення (до тижня 13 — OrderRow)
         GroupSummary.cs     record-DTO групи: Key, Count, Total
         CustomerTotal.cs    record-DTO клієнта в топ-N
         ProductSales.cs     record-DTO товару: штук і виручка
@@ -96,13 +125,14 @@ CrossApp/
         AppDbContext.cs     DbSet-и + Fluent API: ключі, довжини, FK, Cascade, унікальний індекс, CHECK
         SqliteConnectionStrings.cs  ConnectionStrings:AppDb → абсолютний шлях від ContentRootPath
         SqliteUnicodeFunctions.cs   upper() з Unicode для пошуку кирилицею без урахування регістру
+      DependencyInjection.cs  AddOrderPersistence (DbContext Scoped + EfOrderStore), InitializeOrderDatabase (тиждень 13)
       EfOrderStore.cs       IAsyncOrderStore на EF: AsNoTracking для читання, SaveChangesAsync для запису,
                             Row → Order лише через Order.Create / AddLine / Confirm / Cancel
       Migrations/           InitialCreate + AppDbContextModelSnapshot — у git
     Contracts/              спільний HTTP-контракт Api і Web (net10.0, тиждень 12, додаткове завдання 3) — без залежностей
       OrderResponse.cs      OrderResponse, OrderLineResponse, OrderTotalResponse, PagedResponse<T>, OrderStatuses
       SaveOrderRequest.cs   SaveOrderRequest + SaveOrderLineRequest (POST, PUT)
-      OrderQuery.cs         маршрут, імена параметрів рядка запиту, ключі сортування OrderSortKeys
+      OrderQuery.cs         маршрут api/v1/orders, ApiVersions, імена параметрів рядка запиту, ключі сортування OrderSortKeys
     Web/                    Blazor Web App, Interactive Server (net10.0, тиждень 12) — посилається лише на Contracts
       Program.cs            AddRazorComponents + AddInteractiveServerComponents, AddValidation,
                             AddHttpClient<OrdersApiClient> з Api:BaseUrl і Api:TimeoutSeconds
@@ -115,14 +145,17 @@ CrossApp/
       Components/Shared/    ServerValidator (400 → поля форми), ConfirmDialog, StatusBadge, Formats
     Api/                    Minimal API (net10.0), друга точка входу поруч із Cli (тиждень 10)
       Api.csproj            Web SDK; ProjectReference на Contracts, Core і Infrastructure; OpenApi, Scalar, FluentValidation, EF Design
-      Program.cs            composition root: AddDbContext + AddScoped<IAsyncOrderStore, EfOrderStore>, Migrate у Development,
-                            ProblemDetails, обробники винятків, OpenAPI/Scalar у Development
+      Program.cs            composition root: AddOrderPersistence() з Infrastructure, міграції в Development,
+                            camelCase, ProblemDetails (+ instance), обробники винятків, OpenAPI/Scalar у Development
       data/app.db           файл SQLite (створюється міграцією; у .gitignore)
-      Contracts/            ListOrdersQuery (page, pageSize, search, sort) і OrderMapping (домен ↔ DTO з src/Contracts)
+      Mapping/OrderMapping.cs  домен ↔ DTO з src/Contracts (до тижня 13 — тека Api/Contracts)
       CorsPolicies.cs       політика "web": origin з Cors:WebOrigin (тиждень 12)
       Validation/           FluentValidation-валідатори + ValidationFilter<T> (AddEndpointFilter)
-      Errors/               IExceptionHandler: 400 (тіло не розібралося), 409 (DomainException, UNIQUE у БД), 500 без деталей
-      Endpoints/OrderEndpoints.cs  MapGroup("/api/orders"): GET, GET {id}, GET {id}/total, POST, PUT, DELETE, confirm, cancel
+      Errors/               IExceptionHandler: 400 (тіло не розібралося), DomainExceptionHandler (400 / 409 за типом
+                            доменного винятку), 500 без деталей
+      Endpoints/OrderEndpoints.cs  MapGroup("/api/v1/orders"): GET, GET {id}, GET {id}/total, POST, PUT, DELETE, confirm, cancel;
+                            немає запису → 404 Problem з title/detail
+      Endpoints/ListOrdersQuery.cs  параметри page, pageSize, search, sort
       Properties/launchSettings.json  профіль http: порт 5080, Development
       appsettings.json      ConnectionStrings:AppDb, Orders:Currency; appsettings.Development.json — SQL у журналі
       Api.http              сценарій create → read → update → 400 → 409 → delete → 404
@@ -135,12 +168,16 @@ CrossApp/
       ImportTests.cs        async-імпорт, скасування, потік, таймаут, прогрес
       StorageOptionsTests.cs    побудова шляху до файлу даних (тиждень 9)
       FileOrderStoreTests.cs    формат файлу, кирилиця, атомарний запис, зіпсований JSON (тиждень 9)
-      AsyncOrderStoreTests.cs   паралельні AddAsync, копії, скасування, сторінки, Order.Revise (тиждень 10)
+      OrderPageQueryTests.cs    сторінки, пошук, сортування, Order.Revise (тиждень 10; до тижня 13 — AsyncOrderStoreTests)
+      DomainValidationTests.cs  CreateDraft/Revise: DomainValidationException з полем, 400 vs 409 (тиждень 13)
+      ArchitectureTests.cs      «вартовий»: Core без EF/ASP.NET/наших зовнішніх проєктів (тиждень 13, додатково)
     Api.Tests/              інтеграційні тести на WebApplicationFactory<Program> (тиждень 10, додатково)
       ApiFactory.cs         Api в пам'яті процесу, власний тимчасовий файл SQLite на кожну фабрику (тиждень 11)
       OrderEndpointsTests.cs    201 + Location, CRUD → 404, 400 / 409 / 415 / 500, OpenAPI лише в Development,
                                 дані після «перезапуску» Api, UNIQUE → 409
       WebClientSupportTests.cs  CORS для origin Web, сортування sort, регресія дати createdAt (тиждень 12)
+      ErrorContractTests.cs     однаковий ProblemDetails для 400/404/500, без stack trace у Production, camelCase (тиждень 13)
+      DomainExceptionHandlerTests.cs  DomainValidationException → 400, DomainException → 409 (тиждень 13)
     Web.Tests/              xUnit (тиждень 12): OrdersApiClient на підставному HttpMessageHandler, модель форми,
                             контрактні тести Web ↔ Api в пам'яті (WebApplicationFactory + SQLite)
     Infrastructure.Tests/   xUnit на справжній SQLite (тиждень 11)
@@ -156,8 +193,8 @@ CrossApp/
     orders-broken.json      запис 3 з нульовою кількістю — «Дані відхилено» (тиждень 8)
 ```
 
-Напрямок залежності односторонній: **Cli → Core**, **Api → Core**, **Api → Infrastructure → Core**
-(тиждень 11), **Api → Contracts ← Web** (тиждень 12; Web не бачить ні Core, ні Infrastructure): Core не містить жодного пакета EF Core, Infrastructure реалізує інтерфейси з Core. Core не знає про Cli, тому
+Напрямок залежностей — див. розділ [«Архітектура»](#архітектура) вище: **Cli → Core**, **Api → Core**,
+**Api → Infrastructure → Core** (тиждень 11), **Api → Contracts ← Web** (тиждень 12; Web не бачить ні Core, ні Infrastructure). Core не знає про Cli, тому
 його згодом можна буде підключити до проєктів `Api` (тиждень 10) і Blazor-клієнта
 (тиждень 12). Правило «жодної бізнес-логіки в Program.cs» діє з цієї лабораторної.
 
@@ -920,7 +957,7 @@ dotnet run --project src/Cli -f net10.0 -- report                  # перел�
 
 | Роль | Тип | Де |
 |---|---|---|
-| Рядок звіту про замовлення | `record OrderRow(Id, CustomerId, CreatedOn, Status, LinesCount, Total)` | `src/Core/Reports/OrderRow.cs` |
+| Рядок звіту про замовлення | `record OrderReportRow(Id, CustomerId, CreatedOn, Status, LinesCount, Total)` | `src/Core/Reports/OrderReportRow.cs` |
 | Підсумок групи | `record GroupSummary(Key, Count, Total)` | `src/Core/Reports/GroupSummary.cs` |
 | Підсумок клієнта / товару | `record CustomerTotal`, `record ProductSales` | `src/Core/Reports/` |
 | Усі запити | `static class ReportService` | `src/Core/Reports/ReportService.cs` |
@@ -1553,14 +1590,14 @@ dotnet test                                                    # Core.Tests 48 +
 
 | Метод | Шлях | Тіло | Коди відповідей |
 |---|---|---|---|
-| GET | `/api/orders?page=1&pageSize=20&search=…` | — | 200 `{items,total,page,pageSize}`; 400 (page < 1, pageSize ∉ 1..100) |
-| GET | `/api/orders/{id}` | — | 200 `OrderResponse`; 404 |
-| GET | `/api/orders/{id}/total` | — | 200 `{id,linesCount,total,currency}`; 404 |
-| POST | `/api/orders` | `SaveOrderRequest` | 201 + `Location: /api/orders/{id}`; 400; 415 (без `Content-Type: application/json`) |
-| PUT | `/api/orders/{id}` | `SaveOrderRequest` | 200 `OrderResponse`; 400; 404; 409 (не чернетка) |
-| DELETE | `/api/orders/{id}` | — | 204; 404 |
-| POST | `/api/orders/{id}/confirm` | — | 200; 404; 409 (вже підтверджене, порожнє, скасоване) |
-| POST | `/api/orders/{id}/cancel` | — | 200; 404; 409 (вже скасоване) |
+| GET | `/api/v1/orders?page=1&pageSize=20&search=…` | — | 200 `{items,total,page,pageSize}`; 400 (page < 1, pageSize ∉ 1..100) |
+| GET | `/api/v1/orders/{id}` | — | 200 `OrderResponse`; 404 |
+| GET | `/api/v1/orders/{id}/total` | — | 200 `{id,linesCount,total,currency}`; 404 |
+| POST | `/api/v1/orders` | `SaveOrderRequest` | 201 + `Location: /api/v1/orders/{id}`; 400; 415 (без `Content-Type: application/json`) |
+| PUT | `/api/v1/orders/{id}` | `SaveOrderRequest` | 200 `OrderResponse`; 400; 404; 409 (не чернетка) |
+| DELETE | `/api/v1/orders/{id}` | — | 204; 404 |
+| POST | `/api/v1/orders/{id}/confirm` | — | 200; 404; 409 (вже підтверджене, порожнє, скасоване) |
+| POST | `/api/v1/orders/{id}/cancel` | — | 200; 404; 409 (вже скасоване) |
 | GET | `/health` | — | 200 `{"status":"ok"}` (не в OpenAPI) |
 
 Будь-який необроблений виняток — 500 `ProblemDetails` без типу винятку, стека і шляхів; деталі — лише в журналі сервера.
@@ -1586,22 +1623,22 @@ dotnet test                                                    # Core.Tests 48 +
 ### curl
 
 ```bash
-curl -i -X POST http://localhost:5080/api/orders -H "Content-Type: application/json" \
+curl -i -X POST http://localhost:5080/api/v1/orders -H "Content-Type: application/json" \
   -d '{"customer":"C-001","lines":[{"productId":"P-001","productName":"Ноутбук Lenovo IdeaPad 15","unitPrice":24999,"quantity":1}]}'
 # HTTP/1.1 201 Created
-# Location: /api/orders/O-A330E660
+# Location: /api/v1/orders/O-A330E660
 # {"id":"O-A330E660","customer":"C-001",…,"status":"Draft",…,"total":24999}
 
-curl -i http://localhost:5080/api/orders/O-A330E660                 # 200
-curl -i http://localhost:5080/api/orders/O-A330E660/total           # {"id":…,"linesCount":1,"total":24999,"currency":"UAH"}
-curl -i -X PUT http://localhost:5080/api/orders/O-A330E660 -H "Content-Type: application/json" \
+curl -i http://localhost:5080/api/v1/orders/O-A330E660                 # 200
+curl -i http://localhost:5080/api/v1/orders/O-A330E660/total           # {"id":…,"linesCount":1,"total":24999,"currency":"UAH"}
+curl -i -X PUT http://localhost:5080/api/v1/orders/O-A330E660 -H "Content-Type: application/json" \
   -d '{"customer":"C-001","lines":[{"productId":"P-001","productName":"Ноутбук","unitPrice":24999,"quantity":2}]}'   # 200
-curl -i -X PUT http://localhost:5080/api/orders/O-A330E660 -H "Content-Type: application/json" \
+curl -i -X PUT http://localhost:5080/api/v1/orders/O-A330E660 -H "Content-Type: application/json" \
   -d '{"customer":"","lines":[{"productId":"P-001","productName":"","unitPrice":0,"quantity":-1}]}'                   # 400
-curl -i -X POST http://localhost:5080/api/orders/O-A330E660/confirm  # 200, повторно — 409
-curl -i -X DELETE http://localhost:5080/api/orders/O-A330E660        # 204
-curl -i http://localhost:5080/api/orders/O-A330E660                 # 404
-curl -s -G http://localhost:5080/api/orders --data-urlencode "search=ноутбук" --data-urlencode "pageSize=2"
+curl -i -X POST http://localhost:5080/api/v1/orders/O-A330E660/confirm  # 200, повторно — 409
+curl -i -X DELETE http://localhost:5080/api/v1/orders/O-A330E660        # 204
+curl -i http://localhost:5080/api/v1/orders/O-A330E660                 # 404
+curl -s -G http://localhost:5080/api/v1/orders --data-urlencode "search=ноутбук" --data-urlencode "pageSize=2"
 ```
 
 Відповідь 400 (порожні клієнт і назва):
@@ -1632,7 +1669,7 @@ Blazor стабільні назви полів (`customer`, `createdAt`, `lines
 
 | Сервіс | Час життя | Чому |
 |---|---|---|
-| `IAsyncOrderStore` → `SynchronizedOrderStore` | Singleton | дані в пам'яті мають жити між запитами; один екземпляр на всі потоки — тому `SemaphoreSlim` і копії замовлень |
+| `IAsyncOrderStore` → `SynchronizedOrderStore` (до тижня 11; клас видалено на тижні 13) | Singleton | дані в пам'яті мають жити між запитами; один екземпляр на всі потоки — тому `SemaphoreSlim` і копії замовлень |
 | `IValidator<SaveOrderRequest>`, `IValidator<ListOrdersQuery>` | Singleton | валідатори без стану, правила будуються один раз |
 | `TimeProvider` | Singleton (`TimeProvider.System`) | системний годинник; у тестах підміняється |
 | `IOptions<OrdersOptions>` | Singleton | налаштування `Orders:Currency` |
@@ -1643,7 +1680,7 @@ Scoped з'явиться на тижні 11: `DbContext` не потокобез
 
 ### Додаткові завдання
 
-1. **Пагінація.** `GET /api/orders?page=&pageSize=&search=` → `{ items, total, page, pageSize }`.
+1. **Пагінація.** `GET /api/v1/orders?page=&pageSize=&search=` → `{ items, total, page, pageSize }`.
    Запит — `OrderPageQuery.Apply(IQueryable<Order>)` у Core: фільтр, стабільне сортування (новіші
    спершу, далі за id), `Skip/Take`. Межі перевіряє `ListOrdersQueryValidator`.
 2. **FluentValidation + AddEndpointFilter.** `ValidationFilter<T>` знаходить аргумент типу `T`,
@@ -1658,7 +1695,7 @@ Scoped з'явиться на тижні 11: `DbContext` не потокобез
 
 | Перевірка | Результат |
 |---|---|
-| Scalar `/scalar/v1`, документ `/openapi/v1.json` | 8 операцій `/api/orders…`, коди 200/201/204/400/404/409 |
+| Scalar `/scalar/v1`, документ `/openapi/v1.json` | 8 операцій `/api/v1/orders…`, коди 200/201/204/400/404/409 |
 | Цикл create → read → update → delete → read | 201 → 200 → 200 → 204 → 404 |
 | Порожнє тіло, `"quantity":"abc"`, `page=abc` | 400, не 500 |
 | Слово `Exception`, шляхи з диска у відповідях | відсутні (тест `UnexpectedError_Returns500_WithoutDetails`) |
@@ -1793,8 +1830,10 @@ migrationBuilder.CreateTable(
 Вбудована в SQLite `upper()` знає лише латиницю, тому `SqliteUnicodeFunctions` підміняє її .NET-версією
 при відкритті з'єднання — `search=мИшКа` знаходить «Мишка», як і на тижні 10.
 
-Дубль первинного ключа (`SQLITE_CONSTRAINT`, 19) → `InvalidOperationException` за контрактом
-`IAsyncOrderStore` → `UniqueConstraintExceptionHandler` → **409**, а не 500 з текстом «UNIQUE constraint failed».
+Дубль первинного ключа (`SQLITE_CONSTRAINT`, 19) → з тижня 13 `DuplicateOrderException` (Core) за контрактом
+`IAsyncOrderStore`, який кидає сам `EfOrderStore` → `DomainExceptionHandler` → **409**, а не 500 з текстом
+«UNIQUE constraint failed». (Тижні 11–12: `InvalidOperationException` і окремий `UniqueConstraintExceptionHandler`
+в Api, що розбирав `SqliteException`, — прибрано, бо Api не має знати про SQL.)
 Номер замовлення в POST призначає сервер, тож повторний однаковий POST створює **друге** замовлення
 (POST не ідемпотентний), а не конфлікт.
 
@@ -1814,7 +1853,7 @@ migrationBuilder.CreateTable(
 | `grep EntityFramework src/Core/Core.csproj`, `dotnet list src/Core package` | порожньо — Core без EF |
 | `git status` після `database update` | `Migrations/` у git, `*.db`, `*.db-shm`, `*.db-wal` — ігноруються |
 | `rm src/Api/data/app.db*` → `database update` | `Applying migration '…_InitialCreate'`, три таблиці на місці |
-| POST → Ctrl+C → `dotnet run` → GET `/api/orders` | запис на місці (тест `Data_SurvivesApiRestart_OnTheSameDatabaseFile`) |
+| POST → Ctrl+C → `dotnet run` → GET `/api/v1/orders` | запис на місці (тест `Data_SurvivesApiRestart_OnTheSameDatabaseFile`) |
 | Повторний ключ у БД | 409 `ProblemDetails`, без «UNIQUE» у відповіді |
 | Маршрути тижня 10 | без змін: змінилась лише реєстрація в DI і конфігурація |
 | `dotnet build` / `dotnet test` | 0 Warning(s) / Core.Tests 48 + Infrastructure.Tests 11 + Api.Tests 20 |
@@ -1823,7 +1862,7 @@ migrationBuilder.CreateTable(
 
 `src/Web` — другий клієнт того самого Api поруч із Cli: браузерний інтерфейс для перегляду, створення,
 редагування й видалення замовлень. Web **не посилається** ні на Core, ні на Infrastructure і не має рядка
-підключення до БД: він знає лише базову адресу Api, маршрути `/api/orders…` і формат JSON. Єдиним
+підключення до БД: він знає лише базову адресу Api, маршрути `/api/v1/orders…` і формат JSON. Єдиним
 джерелом даних і місцем виконання бізнес-правил лишаються Api і домен.
 
 ![Список замовлень після створення запису](docs/screenshots/lab12-orders-list.jpg)
@@ -1851,7 +1890,7 @@ dotnet run --project src/Api --urls http://localhost:5080
 # Термінал 2 — Web
 dotnet run --project src/Web --urls http://localhost:5090
 open http://localhost:5090/orders            # Blazor;  Scalar Api — http://localhost:5080/scalar/v1
-curl -s http://localhost:5080/api/orders     # перевірка контракту до UI
+curl -s http://localhost:5080/api/v1/orders     # перевірка контракту до UI
 ```
 
 Порти зафіксовано в `Properties/launchSettings.json` обох проєктів (5080 і 5090), тож `--urls` можна
@@ -1877,12 +1916,12 @@ curl -s http://localhost:5080/api/orders     # перевірка контрак
 | Сторінка | Маршрут UI | Виклик Api | Код відповіді |
 |---|---|---|---|
 | Головна (порти, стан Api) | `/` | `GET /health` | 200; немає відповіді → «недоступний» |
-| Список | `/orders` | `GET /api/orders?page=1&pageSize=10&sort=-createdAt` | 200; 400 (невідомий `sort`) |
-| Список: пошук / сортування / сторінки | `/orders` | `GET /api/orders?…&search=ноут&sort=-total` | 200 |
-| Список: «Підтвердити» | `/orders` | `POST /api/orders/{id}/confirm` | 200; 409 |
-| Список: «Видалити» → діалог | `/orders` | `DELETE /api/orders/{id}`, потім `GET /api/orders?…` | 204; 404 |
-| Нове замовлення | `/orders/new` | `POST /api/orders` | 201; 400 |
-| Редагування | `/orders/{id}` | `GET /api/orders/{id}`, `PUT /api/orders/{id}` | 200; 404; 400; 409 (не чернетка) |
+| Список | `/orders` | `GET /api/v1/orders?page=1&pageSize=10&sort=-createdAt` | 200; 400 (невідомий `sort`) |
+| Список: пошук / сортування / сторінки | `/orders` | `GET /api/v1/orders?…&search=ноут&sort=-total` | 200 |
+| Список: «Підтвердити» | `/orders` | `POST /api/v1/orders/{id}/confirm` | 200; 409 |
+| Список: «Видалити» → діалог | `/orders` | `DELETE /api/v1/orders/{id}`, потім `GET /api/v1/orders?…` | 204; 404 |
+| Нове замовлення | `/orders/new` | `POST /api/v1/orders` | 201; 400 |
+| Редагування | `/orders/{id}` | `GET /api/v1/orders/{id}`, `PUT /api/v1/orders/{id}` | 200; 404; 400; 409 (не чернетка) |
 
 ### Обробка помилок
 
@@ -1917,9 +1956,9 @@ curl -s http://localhost:5080/api/orders     # перевірка контрак
 `app.UseCors("web")` — до `MapOrders()`.
 
 ```bash
-curl -si -X OPTIONS http://localhost:5080/api/orders -H "Origin: http://localhost:5090" \
+curl -si -X OPTIONS http://localhost:5080/api/v1/orders -H "Origin: http://localhost:5090" \
   -H "Access-Control-Request-Method: PUT" | grep Access-Control    # Access-Control-Allow-Origin: http://localhost:5090
-curl -si -X OPTIONS http://localhost:5080/api/orders -H "Origin: http://evil.example" \
+curl -si -X OPTIONS http://localhost:5080/api/v1/orders -H "Origin: http://evil.example" \
   -H "Access-Control-Request-Method: PUT" | grep Access-Control    # нічого — браузер заблокує
 ```
 
@@ -1995,8 +2034,107 @@ UTC. Регресійний тест `Put_WithCreatedAtFromGet_Returns200_InServ
 | Перезапуск Api — дані на місці | так, SQLite (тиждень 11) |
 | Зупинений Api | «Api недоступний. Перевірте, чи запущено src/Api.» |
 | Невалідна форма без клієнтської перевірки | 400 → помилки біля полів + перелік |
-| Журнал Api при створенні | `POST /api/orders - 201`, далі `GET /api/orders?… - 200` |
+| Журнал Api при створенні | `POST /api/v1/orders - 201`, далі `GET /api/v1/orders?… - 200` |
 | `dotnet build` / `dotnet test` | 0 Warning(s) / Core 52 + Infrastructure 12 + Api 33 + Web 31 = 128 passed |
+
+## Рефакторинг за шарами, контракти API, .editorconfig (лабораторна 13)
+
+Тиждень без нової функціональності: структура, контракти й стиль. Гілка `refactor/lab13`, малі коміти
+(форматування окремо від перенесень, перенесення окремо від перейменувань), після кожного — `dotnet test`.
+
+### Що перенесено, видалено, перейменовано
+
+| Тип | Було | Стало | Чому |
+|---|---|---|---|
+| Реєстрація EF (`AddDbContext`, `UseSqlite`, `Migrate`) | `src/Api/Program.cs` | `src/Infrastructure/DependencyInjection.cs` (`AddOrderPersistence`, `InitializeOrderDatabase`) | Api більше не імпортує `Microsoft.EntityFrameworkCore`; деталі сховища — в Infrastructure |
+| Розпізнавання дубля ключа SQLite | `Api/Errors/UniqueConstraintExceptionHandler` (розбирав `SqliteException`) | `EfOrderStore.AddAsync` кидає `Core.DuplicateOrderException` | Api не має знати про коди помилок SQL; обробник видалено |
+| `DomainValidationException`, `DuplicateOrderException` | — | `src/Core/` | 400 і 409 розрізняються типом доменного винятку, а не здогадками в Api |
+| `Order.CreateDraft` | збирання замовлення в `OrderMapping.ToNewOrder` (Api) | `src/Core/Domain/Order.cs` | інваріанти й перетворення `ArgumentException` → `DomainValidationException` — у домені |
+| `SynchronizedOrderStore` + 3 його тести | `src/Core/Storage/` | **видалено** | адаптер Api тижня 10; з тижня 11 Api працює через `EfOrderStore`, викликів не було |
+| `AppLog.Warn` | `src/Cli/AppLog.cs` | **видалено** | жодного виклику |
+| `Core/Dto/.gitkeep` | | **видалено** | тека не порожня |
+| `OrderMapping` | `Api/Contracts/` (ns `Api.Contracts`) | `Api/Mapping/` | плутався з проєктом `src/Contracts` |
+| `ListOrdersQuery` | `Api/Contracts/` | `Api/Endpoints/` | модель прив'язки параметрів маршруту — поруч із маршрутом |
+| `Core.Reports.OrderRow` | | `OrderReportRow` | збігався з EF-моделлю `Infrastructure.Persistence.OrderRow` |
+| `AsyncOrderStoreTests` | | `OrderPageQueryTests` | після видалення адаптера там лишились тести сторінок і `Revise` |
+| `Nullable`, `ImplicitUsings` у 10 csproj | кожен csproj | `Directory.Build.props` | одне місце для спільних налаштувань |
+
+Закоментованих блоків «щоб не забути» в коді немає. `[Obsolete]` не знадобився: усе непотрібне видалено,
+історія лишилась у git. Кількість тестів: 128 → 169 (−3 разом із `SynchronizedOrderStore`, +44 нових).
+
+### Єдиний формат помилок (RFC 9457)
+
+`AddProblemDetails` (+ `instance` = шлях запиту), `UseExceptionHandler`, `UseStatusCodePages`;
+JSON — явно `JsonNamingPolicy.CamelCase`. Статуси:
+
+| Код | Коли | Хто формує |
+|---|---|---|
+| 400 | тіло не розібралося / порушені правила полів / `DomainValidationException` | `BadRequestExceptionHandler`, `ValidationFilter<T>`, `DomainExceptionHandler` |
+| 404 | немає запису з таким `id` / невідомий маршрут | `TypedResults.Problem(404, title, detail)` / `UseStatusCodePages` |
+| 409 | дія недопустима в поточному стані (`DomainException`), дубль номера (`DuplicateOrderException`) | `DomainExceptionHandler` |
+| 500 | усе інше — без типу винятку, стека й шляхів, лише `traceId` | `UnhandledExceptionHandler` |
+
+```bash
+curl -i -X POST http://localhost:5080/api/v1/orders -H "Content-Type: application/json" \
+  -d '{"customer":"","lines":[{"productId":"","productName":"Цемент","unitPrice":185,"quantity":-1}]}'
+# HTTP/1.1 400 Bad Request
+# Content-Type: application/problem+json
+# {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"Дані не пройшли перевірку.",
+#  "status":400,"instance":"/api/v1/orders","errors":{"Customer":["Клієнт обов'язковий."],
+#  "Lines[0].ProductId":["Ідентифікатор товару обов'язковий."],"Lines[0].Quantity":["Кількість має бути більшою за нуль."]},
+#  "traceId":"00-…-00"}
+
+curl -i http://localhost:5080/api/v1/orders/O-NOPE0000
+# HTTP/1.1 404 Not Found
+# Content-Type: application/problem+json
+# {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"Замовлення не знайдено.","status":404,
+#  "detail":"Немає замовлення з номером O-NOPE0000.","instance":"/api/v1/orders/O-NOPE0000","traceId":"00-…-00"}
+```
+
+Web (`OrdersApiClient`) розбирає саме цей формат (`ProblemResponse`): `errors` → поля форми, `detail` → банер 409,
+`traceId` → повідомлення про 500; тексту винятку Api не віддає взагалі.
+
+### Версія контракту: /api/v1
+
+Усі маршрути — під `/api/v1/orders` (`CrossApp.Contracts.ApiVersions`, одна константа для Api і Web).
+Що буде з v1 після змін контракту:
+
+- **сумісні** зміни (нове необов'язкове поле у відповіді, новий маршрут, новий необов'язковий параметр) — у v1,
+  клієнти їх просто ігнорують;
+- **несумісні** (перейменування чи видалення поля, інший тип, інший сенс коду відповіді) — лише у новій групі
+  `/api/v2/…`, що з'являється **поруч**; v1 працює без змін, доки ним користуються клієнти, і прибирається
+  після оголошеного терміну підтримки (заголовки `Deprecation`/`Sunset`);
+- неверсійованого `/api/orders` немає (тест `UnversionedRoute_Returns404_VersionedReturns200`).
+
+### .editorconfig, аналізатори
+
+`.editorconfig` у корені (поруч із `.sln`): utf-8, LF, 4 пробіли (2 — для json/yml/csproj/props),
+`file_scoped` namespace, `System.*` using першими, `_camelCase` для приватних полів, CA1001 і IDE0005 — warning.
+`Directory.Build.props`: `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`, `TreatWarningsAsErrors`.
+Що це змінило в коді: прибрано 5 зайвих `using`, вирівняно ініціалізатор у `BadRequestExceptionHandler`,
+`StartsWith("--", Ordinal)`, `int.Parse(…, InvariantCulture)`, пошук у `OrderPageQuery` через
+`Contains(…, OrdinalIgnoreCase)`, `FailureAsync` — static, імена параметрів `IExceptionHandler`, доповнено XML-коментарі.
+Свідомі винятки (з причиною в `.editorconfig` чи `#pragma`): CA1848/CA1873 — suggestion; CA1716 у Web
+(тека `Shared` з шаблону Blazor); у тестах CA1707/CA2007/CA1861; `ToUpper()` в EF-запиті — це вираз для SQL.
+
+### Перевірка
+
+```bash
+dotnet list src/Core/Core.csproj reference      # There are no Project to Project references
+dotnet list src/Core/Core.csproj package        # [net10.0]/[net8.0]: No packages were found
+dotnet format --verify-no-changes               # код повернення 0
+dotnet restore && dotnet build -warnaserror && dotnet test   # 0 Warning(s); 70 + 17 + 37 + 45 = 169 passed
+dotnet test --filter ArchitectureTests          # «вартові» шарів
+```
+
+Технічний борг, що лишився:
+
+1. `Core.Configuration.AppOptions` (сховище й журнал Cli) живе в Core, хоча потрібен лише Cli — перенесення
+   вимагає окремого `Cli.Tests` для `StorageOptionsTests`.
+2. Cli має власне файлове сховище (`FileOrderStore`, JSON), а Api — SQLite: два джерела даних для тих самих
+   замовлень. Наступний крок — Cli → Infrastructure або Cli як HTTP-клієнт Api.
+3. Ключі `errors` з домену (`DomainValidationException`) — у термінах сутності (`CustomerId`), а FluentValidation —
+   у термінах DTO (`Customer`): для форми Web вони збігаються лише для рядків (`Lines[0].Quantity`).
 
 ## Предметна область
 
@@ -2539,11 +2677,11 @@ sqlite3 src/Api/data/app.db ".tables"
 2.CRUD Api читає і пише в SQLite,
 
 dotnet run --project src/Api
-curl -i -X POST http://localhost:5080/api/orders -H "Content-Type: application/json" -d '{"customer":"C-001","lines":[{"productId":"P-001","productName":"Ноутбук Lenovo","unitPrice":24999,"quantity":1}]}'
+curl -i -X POST http://localhost:5080/api/v1/orders -H "Content-Type: application/json" -d '{"customer":"C-001","lines":[{"productId":"P-001","productName":"Ноутбук Lenovo","unitPrice":24999,"quantity":1}]}'
 
 sqlite3 -header -column src/Api/data/app.db "SELECT * FROM Orders; SELECT * FROM OrderLines;"
 
-curl -s http://localhost:5080/api/orders
+curl -s http://localhost:5080/api/v1/orders
 
 3. Зв'язок 1:N описаний у моделі
 

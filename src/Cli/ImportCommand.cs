@@ -35,7 +35,7 @@ internal static class ImportCommand
         TimeSpan? timeout = timeoutMs is int ms ? TimeSpan.FromMilliseconds(ms) : null;
         string path = bigCount is int count
             ? await EnsureBigFileAsync(count, ct)
-            : args.Skip(1).FirstOrDefault(argument => !argument.StartsWith("--")) ?? DefaultPath;
+            : args.Skip(1).FirstOrDefault(argument => !argument.StartsWith("--", StringComparison.Ordinal)) ?? DefaultPath;
 
         Console.WriteLine($"Файл: {Path.GetFullPath(path)}");
         Console.WriteLine($"Режим: {(stream ? "потік IAsyncEnumerable (ImportStreamAsync)" : "список (ImportAsync → LoadAsync)")}, " +

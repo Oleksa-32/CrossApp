@@ -1,3 +1,4 @@
+using Core;
 using Core.Abstractions;
 using Core.Domain;
 using Infrastructure.Persistence;
@@ -28,10 +29,15 @@ public sealed class EfOrderStore(AppDbContext db) : IAsyncOrderStore
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             string term = query.Search.Trim().ToUpperInvariant();
+            // Це не виклик .NET, а вираз для SQL: EF перекладає ToUpper() в upper() SQLite (з Unicode —
+            // SqliteUnicodeFunctions). Перевантаження з CultureInfo / StringComparison, яких просять
+            // CA1304/CA1311/CA1862, у SQL не перекладаються — запит упав би під час виконання.
+#pragma warning disable CA1304, CA1311, CA1862
             rows = rows.Where(order =>
                 order.Id.ToUpper().Contains(term) ||
                 order.CustomerId.ToUpper().Contains(term) ||
                 order.Lines.Any(line => line.ProductName.ToUpper().Contains(term)));
+#pragma warning restore CA1304, CA1311, CA1862
         }
 
         int total = await rows.CountAsync(ct);
@@ -95,9 +101,10 @@ public sealed class EfOrderStore(AppDbContext db) : IAsyncOrderStore
         }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
-            // Контракт IAsyncOrderStore: дубль id — InvalidOperationException, а не помилка SQLite.
+            // Контракт IAsyncOrderStore: дубль id — доменний DuplicateOrderException, а не помилка SQLite.
+            // Код SQLite розпізнається тут, в Infrastructure, — Api про SqliteException не знає (лаб. 13).
             db.Entry(row).State = EntityState.Detached;
-            throw new InvalidOperationException($"Замовлення з id={item.Id} уже існує.", ex);
+            throw new DuplicateOrderException(item.Id, ex);
         }
     }
 
@@ -208,7 +215,7 @@ public sealed class EfOrderStore(AppDbContext db) : IAsyncOrderStore
     }
 
     // Домен зберігає номери у верхньому регістрі, а SQL-порівняння «=» чутливе до регістру:
-    // /api/orders/o-1a2b3c4d має знаходити те саме, що й у сховищі в пам'яті тижня 10.
+    // /api/v1/orders/o-1a2b3c4d має знаходити те саме, що й у сховищі в пам'яті тижня 10.
     private static string NormalizeId(string id) =>
         string.IsNullOrWhiteSpace(id) ? "" : id.Trim().ToUpperInvariant();
 

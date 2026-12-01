@@ -1,10 +1,10 @@
 using Core.Abstractions;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Api.Contracts;
+namespace Api.Endpoints;
 
 /// <summary>
-/// Параметри рядка запиту GET /api/orders?page=1&amp;pageSize=20&amp;search=...&amp;sort=-total
+/// Параметри рядка запиту GET /api/v1/orders?page=1&amp;pageSize=20&amp;search=...&amp;sort=-total
 /// (лабораторна 10, додаткове завдання 1; sort — лабораторна 12, додаткове завдання 2).
 /// Обробник отримує їх одним об'єктом через [AsParameters]; межі значень перевіряє
 /// ListOrdersQueryValidator, тому page=0 дає 400 з переліком полів, а не порожню сторінку.

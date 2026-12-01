@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using CrossApp.Contracts;
 using Web.Contracts;
@@ -97,7 +96,7 @@ public sealed class OrdersApiClient(HttpClient http, ILogger<OrdersApiClient> lo
         }
     }
 
-    private async Task<ApiResult<T>> FailureAsync<T>(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<ApiResult<T>> FailureAsync<T>(HttpResponseMessage response, CancellationToken ct)
     {
         int status = (int)response.StatusCode;
         ProblemResponse? problem = await ReadProblemAsync(response, ct);

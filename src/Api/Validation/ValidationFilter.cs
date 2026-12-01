@@ -20,6 +20,6 @@ public sealed class ValidationFilter<T>(IValidator<T> validator) : IEndpointFilt
         ValidationResult result = await validator.ValidateAsync(argument, context.HttpContext.RequestAborted);
         return result.IsValid
             ? await next(context)
-            : TypedResults.ValidationProblem(result.ToDictionary());
+            : TypedResults.ValidationProblem(result.ToDictionary(), title: "Дані не пройшли перевірку.");
     }
 }

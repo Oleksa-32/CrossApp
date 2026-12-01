@@ -47,7 +47,7 @@ bool domain = args.Contains("--domain", StringComparer.OrdinalIgnoreCase);
 
 // Перший аргумент без "--" — це підкоманда (report-* лабораторної 7, import-orders 8-ї) або шлях до
 // файлу імпорту. Прапорці на кшталт --file назвою звіту не стануть.
-string? firstArgument = args.FirstOrDefault(argument => !argument.StartsWith("--"));
+string? firstArgument = args.FirstOrDefault(argument => !argument.StartsWith("--", StringComparison.Ordinal));
 
 // Лабораторна 8: асинхронний імпорт замовлень з Ctrl+C і таймаутом — окрема гілка з await.
 if (string.Equals(firstArgument, ImportCommand.Name, StringComparison.OrdinalIgnoreCase))

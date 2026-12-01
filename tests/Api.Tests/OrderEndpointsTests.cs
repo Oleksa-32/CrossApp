@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Api.Contracts;
 using Core.Abstractions;
 using Core.Domain;
 using Microsoft.AspNetCore.Hosting;
@@ -15,7 +14,7 @@ namespace Api.Tests;
 /// </summary>
 public sealed class OrderEndpointsTests : IDisposable
 {
-    private const string Route = "/api/orders";
+    private const string Route = "/api/v1/orders";
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
 
     private readonly ApiFactory _factory = new();
@@ -240,10 +239,17 @@ public sealed class OrderEndpointsTests : IDisposable
     {
         string document = await _client.GetStringAsync("/openapi/v1.json");
 
-        Assert.Contains("\"/api/orders\"", document);
-        Assert.Contains("\"/api/orders/{id}\"", document);
-        Assert.Contains("\"/api/orders/{id}/total\"", document);
+        Assert.Contains("\"/api/v1/orders\"", document);
+        Assert.Contains("\"/api/v1/orders/{id}\"", document);
+        Assert.Contains("\"/api/v1/orders/{id}/total\"", document);
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/scalar/v1")).StatusCode);
+    }
+
+    [Fact]   // лабораторна 13, додаткове завдання 3: версія в шляху, неверсійованого маршруту немає
+    public async Task UnversionedRoute_Returns404_VersionedReturns200()
+    {
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/api/orders")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/api/v1/orders")).StatusCode);
     }
 
     [Fact]
@@ -266,7 +272,7 @@ public sealed class OrderEndpointsTests : IDisposable
     /// <summary>Сховище, що завжди падає: перевірка, що деталі винятку не доходять до клієнта.</summary>
     private sealed class ThrowingStore : IAsyncOrderStore
     {
-        private static Exception Boom() => new InvalidOperationException("секретний шлях /Users/admin/db");
+        private static InvalidOperationException Boom() => new InvalidOperationException("секретний шлях /Users/admin/db");
 
         public Task<PagedResult<Order>> QueryAsync(OrderPageQuery query, CancellationToken ct = default) => throw Boom();
         public Task<Order?> GetByIdAsync(string id, CancellationToken ct = default) => throw Boom();
@@ -275,7 +281,8 @@ public sealed class OrderEndpointsTests : IDisposable
         public Task<bool> RemoveAsync(string id, CancellationToken ct = default) => throw Boom();
     }
 
-    /// <summary>Сховище, що на AddAsync поводиться як EfOrderStore при дублі ключа в SQLite.</summary>
+    /// <summary>Сховище, що на AddAsync поводиться як EfOrderStore при дублі ключа: доменний виняток з Core.
+    /// Api.Tests більше не потребує ні EF, ні Microsoft.Data.Sqlite — Api про них не знає (лабораторна 13).</summary>
     private sealed class DuplicateKeyStore : IAsyncOrderStore
     {
         public Task<PagedResult<Order>> QueryAsync(OrderPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
@@ -284,8 +291,7 @@ public sealed class OrderEndpointsTests : IDisposable
         public Task<bool> RemoveAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task AddAsync(Order item, CancellationToken ct = default) =>
-            throw new InvalidOperationException($"Замовлення з id={item.Id} уже існує.",
-                new Microsoft.EntityFrameworkCore.DbUpdateException("save failed",
-                    new Microsoft.Data.Sqlite.SqliteException("UNIQUE constraint failed: Orders.Id", 19, 1555)));
+            throw new Core.DuplicateOrderException(item.Id,
+                new InvalidOperationException("UNIQUE constraint failed: Orders.Id"));
     }
 }

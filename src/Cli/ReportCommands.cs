@@ -93,9 +93,9 @@ internal static class ReportCommands
         return 0;
     }
 
-    private static void Print(IReadOnlyList<OrderRow> rows)
+    private static void Print(IReadOnlyList<OrderReportRow> rows)
     {
-        foreach (OrderRow r in rows)
+        foreach (OrderReportRow r in rows)
             Console.WriteLine($"  {r.Id,-6} {r.CustomerId,-6} {r.CreatedOn:yyyy-MM-dd} {r.Status,-10} " +
                               $"рядків {r.LinesCount,2} {r.Total,10:F2} грн");
         if (rows.Count == 0)

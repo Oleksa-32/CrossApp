@@ -36,7 +36,7 @@ public sealed class OrdersApiClientTests
         OrderResponse order = Assert.Single(result.Value!.Items);
         Assert.Equal(("O-1", "C-001", 7420m, 40), (order.Id, order.Customer, order.Total, order.Lines[0].Quantity));
         Uri uri = handler.LastRequest!.RequestUri!;
-        Assert.Equal("http://api.test/api/orders", uri.GetLeftPart(UriPartial.Path));
+        Assert.Equal("http://api.test/api/v1/orders", uri.GetLeftPart(UriPartial.Path));
         Assert.Equal("?page=1&pageSize=10&search=%D1%86%D0%B5%D0%BC%D0%B5%D0%BD%D1%82%20%26%20%D0%BF%D1%96%D1%81%D0%BE%D0%BA&sort=-total",
                      uri.Query);
     }
@@ -66,7 +66,7 @@ public sealed class OrdersApiClientTests
         await Client(handler).UpdateAsync("O-1/../x", ValidRequest());
 
         Assert.Equal(HttpMethod.Put, handler.LastRequest!.Method);
-        Assert.Equal("/api/orders/O-1%2F..%2Fx", handler.LastRequest.RequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/orders/O-1%2F..%2Fx", handler.LastRequest.RequestUri!.AbsolutePath);
     }
 
     [Fact]

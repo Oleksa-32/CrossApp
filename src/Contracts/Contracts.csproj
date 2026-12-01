@@ -5,8 +5,6 @@
        тому Web, посилаючись на цей проєкт, не отримує транзитивно ні домену, ні бази даних. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <RootNamespace>CrossApp.Contracts</RootNamespace>
     <AssemblyName>CrossApp.Contracts</AssemblyName>
   </PropertyGroup>

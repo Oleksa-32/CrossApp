@@ -5,7 +5,7 @@
 @inject NavigationManager Navigation
 
 @* Форма створення і редагування (завдання 6; варіант «Замовлення»: динамічні рядки).
-   Без Id — POST /api/orders, з Id — GET /api/orders/{id}, потім PUT /api/orders/{id}.
+   Без Id — POST /api/v1/orders, з Id — GET /api/v1/orders/{id}, потім PUT /api/v1/orders/{id}.
    DataAnnotationsValidator — локальна перевірка для зручності; ServerValidator — помилки 400 від Api
    біля тих самих полів; 404, 409 і недоступний Api — загальним повідомленням (завдання 7). *@
 

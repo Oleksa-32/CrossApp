@@ -1,7 +1,7 @@
 namespace CrossApp.Contracts;
 
 /// <summary>
-/// Вхідний DTO для POST і PUT /api/orders. Містить лише те, що задає клієнт: номер замовлення,
+/// Вхідний DTO для POST і PUT /api/v1/orders. Містить лише те, що задає клієнт: номер замовлення,
 /// стан і суми призначає сервер (захист від over-posting). Правила полів перевіряє Api
 /// (SaveOrderRequestValidator) — у контракті їх немає, бо остаточне слово завжди за сервером.
 /// Перетворення в доменний Order — розширення в Api (OrderMapping), не тут: Web не має бачити Core.

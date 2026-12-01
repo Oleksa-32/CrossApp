@@ -1,19 +1,17 @@
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using Api;
-using Api.Contracts;
 using Api.Endpoints;
 using Api.Errors;
 using Api.Validation;
-using Core.Abstractions;
 using Core.Configuration;
 using FluentValidation;
 using Infrastructure;
-using Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
-// Composition root Api (лабораторні 10–12): лише реєстрація сервісів і маршрутів, без бізнес-логіки.
-// Залежності: Api → Infrastructure → Core, Api → Contracts. Core не знає ні про EF Core, ні про ASP.NET.
+// Composition root Api (лабораторні 10–13): лише реєстрація сервісів і маршрутів, без бізнес-логіки.
+// Залежності: Api → Infrastructure → Core, Api → Contracts. Core не знає ні про EF Core, ні про ASP.NET;
+// з лабораторної 13 і Api не згадує EF Core: AddOrderPersistence — єдина точка входу в Infrastructure.
 // Blazor-клієнт src/Web (тиждень 12) бачить лише HTTP-контракт: маршрути і JSON з CrossApp.Contracts.
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,39 +19,36 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
 {
     document.Info.Title = "CrossApp Orders API";
-    document.Info.Description = "CRUD замовлень над Core (варіант «Замовлення»), сховище — SQLite через EF Core. Лабораторні 10–11.";
+    document.Info.Description = "CRUD замовлень над Core (варіант «Замовлення»), сховище — SQLite через EF Core. Версія контракту v1: /api/v1/… (лабораторна 13).";
     return Task.CompletedTask;
 }));
 
 // Помилки — у форматі RFC 9457. Обробники перевіряються в порядку реєстрації.
-builder.Services.AddProblemDetails();
+// instance (RFC 9457) — шлях запиту, на якому сталася помилка; traceId дописує сам ASP.NET Core.
+// Так кожна відповідь-помилка (400, 404, 409, 415, 500) має однаковий набір полів.
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+    context.ProblemDetails.Instance ??= context.HttpContext.Request.Path);
 builder.Services.AddExceptionHandler<BadRequestExceptionHandler>();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
-builder.Services.AddExceptionHandler<UniqueConstraintExceptionHandler>();
 builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();
 // Помилка прив'язки (кривий JSON) — виняток і в Production, щоб її оформив BadRequestExceptionHandler,
 // а не порожня відповідь 400.
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
 
-// Кирилиця, апостроф і тире у відповідях як є ("обов'язковий"), а не '…; назви полів —
-// camelCase (типово). Relaxed-екранування безпечне: відповідь — application/json, у HTML її не вбудовують.
+// Формат JSON контракту — явно, а не «як вийде за замовчуванням» (лабораторна 13, завдання 2.1):
+// імена полів camelCase ("customer", "lineTotal"), кирилиця й апостроф як є ("обов'язковий"), а не \u….
+// Relaxed-екранування безпечне: відповідь — application/json, у HTML її не вбудовують.
 builder.Services.ConfigureHttpJsonOptions(options =>
-    options.SerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
+{
+    options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+    options.SerializerOptions.DictionaryKeyPolicy = null;   // ключі errors — як шлях до поля: "Lines[0].Quantity"
+    options.SerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
+});
 
-// Сховище (лабораторна 11): SQLite через EF Core. Рядок підключення — ConnectionStrings:AppDb
-// (appsettings, змінна ConnectionStrings__AppDb, --ConnectionStrings:AppDb=…); відносний шлях — від
-// ContentRootPath. Конфігурацію читає фабрика опцій, тобто після того, як свої джерела додали всі
-// (зокрема WebApplicationFactory у тестах). Опції будуються один раз (optionsLifetime: Singleton),
-// а сам DbContext — Scoped: свій екземпляр на кожен HTTP-запит, бо він не потокобезпечний.
-builder.Services.AddDbContext<AppDbContext>(
-    (services, options) => options.UseSqlite(SqliteConnectionStrings.Resolve(
-        services.GetRequiredService<IConfiguration>().GetConnectionString("AppDb"),
-        services.GetRequiredService<IHostEnvironment>().ContentRootPath)),
-    contextLifetime: ServiceLifetime.Scoped,
-    optionsLifetime: ServiceLifetime.Singleton);
-// Замість SynchronizedOrderStore(InMemoryOrderStore) тижня 10 — та сама абстракція з Core, інша реалізація.
-// Scoped, як і контекст, від якого вона залежить (Singleton з Scoped-залежністю — captive dependency).
-builder.Services.AddScoped<IAsyncOrderStore, EfOrderStore>();
+// Сховище (лабораторні 11, 13): AppDbContext + EfOrderStore реєструє сам шар Infrastructure. Тут видно
+// лише, ЯКУ реалізацію обрано; як вона влаштована (EF Core, SQLite, рядок ConnectionStrings:AppDb) —
+// деталь Infrastructure. Обробники маршрутів отримують з DI абстракцію Core — IAsyncOrderStore.
+builder.Services.AddOrderPersistence();
 
 // Валідатори, годинник і налаштування — Singleton: без стану запиту. Orders:Currency — IOptions.
 builder.Services.AddSingleton(TimeProvider.System);
@@ -76,15 +71,10 @@ builder.Services.AddCors(options => options.AddPolicy(CorsPolicies.Web, policy =
 
 var app = builder.Build();
 
-// Схема БД — лише міграціями. У Development вони застосовуються під час старту (зручно на захисті),
-// у Production — окремим кроком: dotnet ef database update / migrations script / bundle.
-using (IServiceScope scope = app.Services.CreateScope())
-{
-    AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    app.Logger.LogInformation("База даних SQLite: {DataSource}", db.Database.GetDbConnection().DataSource);
-    if (app.Environment.IsDevelopment())
-        db.Database.Migrate();
-}
+// Схема БД — лише міграціями: у Development вони застосовуються під час старту (зручно на захисті),
+// у Production — окремим кроком розгортання.
+string dataSource = app.Services.InitializeOrderDatabase(applyMigrations: app.Environment.IsDevelopment());
+app.Logger.LogInformation("База даних SQLite: {DataSource}", dataSource);
 
 app.UseExceptionHandler();     // виняток → ProblemDetails без stack trace
 app.UseStatusCodePages();      // порожні 404/405/415 → теж ProblemDetails
