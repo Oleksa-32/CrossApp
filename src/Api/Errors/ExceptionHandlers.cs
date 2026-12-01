@@ -20,9 +20,9 @@ public sealed class BadRequestExceptionHandler(IProblemDetailsService problemDet
         http.Response.StatusCode = badRequest.StatusCode;   // 400, а для іншого Content-Type — 415
         ProblemDetails problem = badRequest.InnerException is JsonException { Path: { } path }
             ? new ValidationProblemDetails(new Dictionary<string, string[]>
-                {
-                    [path] = ["Значення має неправильний тип або формат."]
-                })
+            {
+                [path] = ["Значення має неправильний тип або формат."]
+            })
             : new ProblemDetails();
 
         problem.Status = badRequest.StatusCode;

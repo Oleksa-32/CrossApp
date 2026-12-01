@@ -1,6 +1,5 @@
 using Core.Abstractions;
 using Core.Domain;
-using Infrastructure;
 using Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;

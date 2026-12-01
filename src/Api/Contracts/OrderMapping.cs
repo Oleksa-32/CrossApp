@@ -1,7 +1,6 @@
 using Core.Abstractions;
 using Core.Domain;
 using Core.Dto;
-using CrossApp.Contracts;
 
 namespace Api.Contracts;
 

@@ -1,4 +1,3 @@
-using Api.Contracts;
 using FluentValidation;
 
 namespace Api.Validation;
