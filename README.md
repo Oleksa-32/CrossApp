@@ -2891,3 +2891,145 @@ curl -s "http://localhost:5080/api/v1/orders?sort=price"
 - `src/Infrastructure/EfOrderStore.cs:38` — виклик, рядок 55 — `ApplySort`, рядки 64–66 — сортування за сумою;
 - `src/Web/Services/OrderListQuery.cs` — UI лише складає рядок запиту;
 - `src/Web/Components/Pages/Orders.razor:76` — клікабельний заголовок «Сума», рядок 192 — пошук.
+
+
+
+
+## Лабораторна 13 — захист: Definition of Done і додаткові
+
+Усі команди — з кореня репозиторію (гілка `lab13`). Api для `curl`:
+
+```bash
+dotnet run --project src/Api --urls http://localhost:5080
+```
+
+### 1. Core без посилань на EF Core та ASP.NET
+
+```bash
+dotnet list src/Core/Core.csproj reference
+dotnet list src/Core/Core.csproj package
+```
+
+Показати: `src/Core/Core.csproj` — лише `<TargetFrameworks>net8.0;net10.0</TargetFrameworks>`.
+
+### 2. Схема шарів у README актуальна
+
+Показати: `README.md`, розділ «Архітектура» (рядок 8) — схема шарів, інверсія залежностей, команди міграцій.
+
+```bash
+dotnet list src/Infrastructure reference
+dotnet list src/Api reference
+dotnet list src/Web reference
+dotnet list src/Cli reference
+```
+
+### 3. Єдиний формат помилок 400/404 на всіх ендпоінтах
+
+```bash
+curl -i -X POST http://localhost:5080/api/v1/orders -H "Content-Type: application/json" \
+  -d '{"customer":"","lines":[{"productId":"","productName":"Цемент","unitPrice":185,"quantity":-1}]}'
+curl -i http://localhost:5080/api/v1/orders/O-NOPE0000
+dotnet test tests/Api.Tests --filter ErrorContractTests
+```
+
+Показати в коді:
+
+- `src/Api/Program.cs:29` — `AddProblemDetails` (+ `instance`); `:79–80` — `UseExceptionHandler`, `UseStatusCodePages`;
+- `src/Api/Endpoints/OrderEndpoints.cs:155` — `NotFoundProblem`, 404 для всіх маршрутів з `{id}`;
+- `src/Api/Validation/ValidationFilter.cs:23` — 400 `ValidationProblem`;
+- `src/Api/Errors/ExceptionHandlers.cs:51` — `DomainExceptionHandler` (400 / 409); `:90` — 500 без деталей.
+
+### 4. .editorconfig у репозиторії, dotnet format --verify-no-changes проходить
+
+```bash
+dotnet format --verify-no-changes; echo $?
+```
+
+Показати: `.editorconfig` у корені поруч із `CrossApp.sln`.
+
+### 5. Аналізатори увімкнені, збірка без попереджень
+
+```bash
+dotnet build -warnaserror
+```
+
+Показати: `Directory.Build.props` — рядок 14 (`AnalysisLevel` latest-recommended), 15 (`EnforceCodeStyleInBuild`),
+20 (`TreatWarningsAsErrors`).
+
+### 6. Мертвий код видалено або позначено [Obsolete] з причиною
+
+```bash
+git log --diff-filter=D --name-only --oneline lab12..lab13
+git log --diff-filter=R --name-status --oneline lab12..lab13
+```
+
+Показати: `README.md`, таблиця «Що перенесено, видалено, перейменовано» (рядок 2045) — причини.
+
+### 7. dotnet build + dotnet test OK після перенесення типів
+
+```bash
+dotnet restore && dotnet build -warnaserror && dotnet test
+```
+
+Очікувано: `0 Warning(s)`, 70 + 17 + 37 + 45 = 169 passed.
+
+### 8. Коміт lab13, гілку злито
+
+```bash
+git branch --show-current
+git log --oneline --graph -14
+```
+
+Видно малі коміти `refactor/lab13` і merge-коміт `--no-ff` у `lab13`.
+
+### Додаткове 1. Directory.Build.props
+
+```bash
+dotnet build -warnaserror
+```
+
+Показати: `Directory.Build.props` — рядки 7–8 (`LangVersion`, `Nullable`), 20 (`TreatWarningsAsErrors`);
+`src/Core/Core.csproj` — `Nullable`/`ImplicitUsings` там більше немає.
+
+### Додаткове 2. Тест-«вартовий» архітектури
+
+```bash
+dotnet test --filter ArchitectureTests
+```
+
+Показати: `tests/Core.Tests/ArchitectureTests.cs` — рядок 40 (рефлексія `GetReferencedAssemblies`),
+53 (перевірка `Core.csproj`), 66 (реалізація `IAsyncOrderStore` поза Core);
+`tests/Infrastructure.Tests/ArchitectureTests.cs:15`, `tests/Web.Tests/ArchitectureTests.cs:18`.
+
+Показати, що тест падає: дописати в `src/Core/Core.csproj` перед `</Project>`
+`<ItemGroup><PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.*" /></ItemGroup>`, потім:
+
+```bash
+dotnet test tests/Core.Tests --filter ArchitectureTests    # червоний
+git checkout -- src/Core/Core.csproj                       # повернути
+```
+
+### Додаткове 3. Версіонування маршрутів /api/v1
+
+```bash
+curl -i http://localhost:5080/api/v1/orders    # 200
+curl -i http://localhost:5080/api/orders       # 404
+dotnet test tests/Api.Tests --filter UnversionedRoute
+```
+
+Показати: `src/Contracts/OrderQuery.cs:12` (маршрут) і `:29` (`ApiVersions`);
+`src/Api/Endpoints/OrderEndpoints.cs:22` (Api бере той самий рядок, що й Web);
+`README.md`, розділ «Версія контракту: /api/v1» (рядок 2097) — що буде з v1 після змін контракту.
+
+
+
+11. Що ви видалили як мертвий код і чому це не зашкодило тестам?
+
+Видалено:
+
+SynchronizedOrderStore. Це адаптер IOrderStore → IAsyncOrderStore для Api 10-го тижня. З 11-го тижня Api працює через EfOrderStore, викликів адаптера в коді не було, лише згадка в коментарі.
+Разом із ним видалено 3 тести, які перевіряли лише його. Тестувати неіснуючий код немає сенсу.
+Решту тестів того файлу (сторінки, сортування, Revise) я залишив і перейменував клас на OrderPageQueryTests.
+UniqueConstraintExceptionHandler в Api. Його обов'язок перейшов в Infrastructure (DuplicateOrderException). Тест «дубль номера → 409 без тексту SQLite» залишився і зелений: поведінка та сама, змінилося лише місце, де розпізнається помилка.
+AppLog.Warn у Cli — жодного виклику.
+Core/Dto/.gitkeep — тека не порожня, файл зайвий.
