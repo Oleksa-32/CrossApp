@@ -1,0 +1,23 @@
+<Project>
+
+  <!-- Лабораторна 13 (додаткове завдання 1): спільні налаштування для ВСІХ проєктів solution.
+       MSBuild сам підхоплює цей файл для кожного .csproj нижче за деревом каталогів, тож у самих
+       csproj лишається тільки те, що в них справді різне: TargetFramework(s), пакети, посилання. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- Аналізатори .NET (CA*) і правила стилю з .editorconfig (IDE*) працюють під час dotnet build,
+         а не лише в IDE: CI побачить те саме, що й розробник. -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Без XML-документації компілятор не знає, які using зайві, і IDE0005 під час збірки мовчить. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+
+    <!-- Будь-яке попередження ламає збірку: нові попередження не накопичуються «на потім». -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+</Project>

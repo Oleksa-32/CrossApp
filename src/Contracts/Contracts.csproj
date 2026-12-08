@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Лабораторна 12, додаткове завдання 3: спільний HTTP-контракт Api і Web.
+       Лише record-типи формату JSON і рядкові константи — жодних залежностей (ні Core, ні ASP.NET, ні EF),
+       тому Web, посилаючись на цей проєкт, не отримує транзитивно ні домену, ні бази даних. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>CrossApp.Contracts</RootNamespace>
+    <AssemblyName>CrossApp.Contracts</AssemblyName>
+  </PropertyGroup>
+
+</Project>

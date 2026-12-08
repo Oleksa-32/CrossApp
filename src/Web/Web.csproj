@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Blazor Web App (лабораторна 12): другий клієнт того самого Api поруч із Cli.
+       Залежить лише від спільного HTTP-контракту src/Contracts — ні Core, ні Infrastructure,
+       ні EF Core, ні рядка підключення до БД тут немає. Дані — тільки через HTTP до Api. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Contracts\Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

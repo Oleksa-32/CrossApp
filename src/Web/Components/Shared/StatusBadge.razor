@@ -1,0 +1,23 @@
+@using CrossApp.Contracts
+
+<span class="badge @CssClass">@Text</span>
+
+@code {
+    [Parameter, EditorRequired] public string Status { get; set; } = "";
+
+    private string Text => Status switch
+    {
+        OrderStatuses.Draft => "Чернетка",
+        OrderStatuses.Confirmed => "Підтверджене",
+        OrderStatuses.Cancelled => "Скасоване",
+        _ => Status
+    };
+
+    private string CssClass => Status switch
+    {
+        OrderStatuses.Draft => "text-bg-secondary",
+        OrderStatuses.Confirmed => "text-bg-success",
+        OrderStatuses.Cancelled => "text-bg-danger",
+        _ => "text-bg-light"
+    };
+}

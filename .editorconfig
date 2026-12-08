@@ -1,0 +1,120 @@
+# Лабораторна 13: єдиний стиль коду для всього репозиторію. Читають Visual Studio, Rider,
+# VS Code (C# Dev Kit), dotnet format і компілятор (аналізатори CA/IDE під час dotnet build),
+# тому правила не залежать від налаштувань IDE окремого розробника. Перевірка в CI:
+#   dotnet format --verify-no-changes   і   dotnet build -warnaserror
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{json,yml,yaml,csproj,props,targets,xml,http}]
+indent_size = 2
+
+[*.md]
+# Два пробіли в кінці рядка Markdown — це розрив рядка, їх не можна обрізати.
+trim_trailing_whitespace = false
+
+[*.sln]
+indent_style = tab
+
+# Сторонні файли (Bootstrap) і згенеровані міграції EF не переформатовуються й не аналізуються.
+[src/Web/wwwroot/lib/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_size = unset
+
+[src/Infrastructure/Migrations/**.cs]
+generated_code = true
+
+[*.cs]
+# --- Форматування -------------------------------------------------------------------------
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_indent_case_contents = true
+csharp_indent_switch_labels = true
+csharp_space_after_keywords_in_control_flow_statements = true
+csharp_preserve_single_line_statements = false
+csharp_preserve_single_line_blocks = true
+
+# --- Стиль --------------------------------------------------------------------------------
+csharp_style_namespace_declarations = file_scoped:warning
+dotnet_sort_system_directives_first = true
+dotnet_separate_import_directive_groups = false
+csharp_using_directive_placement = outside_namespace:warning
+dotnet_style_qualification_for_field = false:suggestion
+dotnet_style_qualification_for_property = false:suggestion
+dotnet_style_qualification_for_method = false:suggestion
+dotnet_style_predefined_type_for_locals_parameters_members = true:suggestion
+dotnet_style_readonly_field = true:warning
+dotnet_style_require_accessibility_modifiers = for_non_interface_members:warning
+csharp_prefer_braces = when_multiline:suggestion
+csharp_style_expression_bodied_methods = when_on_single_line:silent
+csharp_style_var_for_built_in_types = false:silent
+csharp_style_var_when_type_is_apparent = true:silent
+
+# Приватні поля — _camelCase (як уже в коді: _lines, _store, _gate).
+dotnet_naming_rule.private_fields_underscore.symbols = private_fields
+dotnet_naming_rule.private_fields_underscore.style = underscore_camel
+dotnet_naming_rule.private_fields_underscore.severity = warning
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.underscore_camel.capitalization = camel_case
+dotnet_naming_style.underscore_camel.required_prefix = _
+
+# Константи й static readonly — PascalCase (MaxPageSize, Json, Route).
+dotnet_naming_rule.constants_pascal.symbols = constants
+dotnet_naming_rule.constants_pascal.style = pascal
+dotnet_naming_rule.constants_pascal.severity = warning
+dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.required_modifiers = const
+dotnet_naming_rule.static_readonly_pascal.symbols = static_readonly
+dotnet_naming_rule.static_readonly_pascal.style = pascal
+dotnet_naming_rule.static_readonly_pascal.severity = warning
+dotnet_naming_symbols.static_readonly.applicable_kinds = field
+dotnet_naming_symbols.static_readonly.required_modifiers = static, readonly
+dotnet_naming_style.pascal.capitalization = pascal_case
+# Правила вище — від специфічнішого до загального: константи й static readonly перевіряються раніше.
+dotnet_naming_rule.constants_pascal.priority = 1
+dotnet_naming_rule.static_readonly_pascal.priority = 2
+dotnet_naming_rule.private_fields_underscore.priority = 3
+
+# --- Аналізатори --------------------------------------------------------------------------
+# Тип з IDisposable-полем сам має бути IDisposable (SemaphoreSlim, HttpClient, …).
+dotnet_diagnostic.CA1001.severity = warning
+# Зайві using — попередження (для IDE0005 під час збірки потрібен GenerateDocumentationFile).
+dotnet_diagnostic.IDE0005.severity = warning
+# Простір імен відповідає теці (Core/Domain → Core.Domain).
+dotnet_diagnostic.IDE0130.severity = warning
+# Невикористаний приватний член і непрочитане приватне поле — мертвий код.
+dotnet_diagnostic.IDE0051.severity = warning
+dotnet_diagnostic.IDE0052.severity = warning
+
+# CA1848/CA1873 (LoggerMessage-делегати): журнал пишеться лише на помилках і старті, виграш
+# у продуктивності не вартий окремого класу з partial-методами. Свідомо лишаємо інформаційними.
+dotnet_diagnostic.CA1848.severity = suggestion
+dotnet_diagnostic.CA1873.severity = suggestion
+
+# XML-коментарі потрібні для IDE0005, але не для кожного публічного члена.
+dotnet_diagnostic.CS1591.severity = none
+
+# CA1716: «Shared» — ключове слово VB. Web — застосунок, а не бібліотека, споживачів на VB у нього
+# немає, а перейменування теки Components/Shared — шаблон Blazor — лише заплутало б структуру.
+[src/Web/**.cs]
+dotnet_diagnostic.CA1716.severity = none
+
+# Тести: імена Method_State_Expected з підкресленнями — конвенція xUnit (CA1707);
+# ConfigureAwait у тестах не потрібен — у xUnit немає SynchronizationContext UI (CA2007).
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA2007.severity = none
+# Очікувані значення в Assert читаються краще прямо в рядку перевірки, ніж у static readonly полі.
+dotnet_diagnostic.CA1861.severity = none

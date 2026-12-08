@@ -1,0 +1,310 @@
+@page "/orders/new"
+@page "/orders/{Id}"
+@implements IDisposable
+@inject OrdersApiClient Api
+@inject NavigationManager Navigation
+
+@* Форма створення і редагування (завдання 6; варіант «Замовлення»: динамічні рядки).
+   Без Id — POST /api/v1/orders, з Id — GET /api/v1/orders/{id}, потім PUT /api/v1/orders/{id}.
+   DataAnnotationsValidator — локальна перевірка для зручності; ServerValidator — помилки 400 від Api
+   біля тих самих полів; 404, 409 і недоступний Api — загальним повідомленням (завдання 7). *@
+
+<PageTitle>@(IsNew ? "Нове замовлення" : $"Замовлення {Id}")</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="orders">Замовлення</a></li>
+        <li class="breadcrumb-item active" aria-current="page">@(IsNew ? "Нове" : Id)</li>
+    </ol>
+</nav>
+
+<h1 class="h3 mb-3">@(IsNew ? "Нове замовлення" : "Редагування замовлення")</h1>
+
+@if (notFound)
+{
+    <div class="alert alert-warning" role="alert">
+        Замовлення <code>@Id</code> не знайдено (Api повернув 404) — можливо, його вже видалили.
+        <a class="alert-link" href="orders">До списку</a>
+    </div>
+}
+else if (loadError is not null)
+{
+    <div class="alert alert-danger d-flex flex-wrap align-items-center gap-2" role="alert">
+        <span class="me-auto">@loadError</span>
+        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="LoadAsync">Спробувати ще раз</button>
+    </div>
+}
+else if (model is null)
+{
+    <p><em>Завантаження…</em></p>
+}
+else
+{
+    @if (status is not null && status != OrderStatuses.Draft)
+    {
+        <div class="alert alert-info" role="status">
+            Стан замовлення: <StatusBadge Status="@status" />. Api дозволяє змінювати лише чернетки —
+            збереження поверне 409 Conflict, і форма покаже повідомлення домену.
+        </div>
+    }
+
+    @if (message is not null)
+    {
+        <div class="alert @messageClass" role="alert">
+            <strong>@message</strong>
+            @if (serverErrors.Count > 0)
+            {
+                <ul class="mb-0 mt-1">
+                    @foreach (string line in serverErrors)
+                    {
+                        <li>@line</li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+
+    <EditForm Model="model" OnValidSubmit="SaveAsync" novalidate>
+        @if (clientValidation)
+        {
+            <DataAnnotationsValidator />
+        }
+        <ServerValidator @ref="serverValidator" />
+
+        <div class="row g-3 mb-3">
+            <div class="col-sm-6 col-lg-4">
+                <label class="form-label" for="customer">Клієнт</label>
+                <InputText id="customer" class="form-control" placeholder="C-001" @bind-Value="model.Customer" />
+                <ValidationMessage For="() => model.Customer" />
+            </div>
+            <div class="col-sm-6 col-lg-4">
+                <label class="form-label" for="created-at">Дата створення</label>
+                <InputDate id="created-at" Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="model.CreatedAt" />
+                <div class="form-text">Порожня — сервер поставить поточний час.</div>
+                <ValidationMessage For="() => model.CreatedAt" />
+            </div>
+        </div>
+
+        <h2 class="h5">Рядки замовлення</h2>
+        <div class="table-responsive">
+            <table class="table align-top order-lines">
+                <thead>
+                    <tr>
+                        <th scope="col">#</th>
+                        <th scope="col">Артикул</th>
+                        <th scope="col">Назва товару</th>
+                        <th scope="col">Ціна, ₴</th>
+                        <th scope="col">Кількість</th>
+                        <th scope="col" class="text-end">Сума</th>
+                        <th scope="col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (int i = 0; i < model.Lines.Count; i++)
+                    {
+                        int number = i + 1;
+                        OrderLineFormModel line = model.Lines[i];
+                        <tr @key="line">
+                            <td class="pt-3">@number</td>
+                            <td>
+                                <InputText class="form-control" aria-label="@($"Артикул, рядок {number}")" placeholder="P-001"
+                                           @bind-Value="line.ProductId" />
+                                <ValidationMessage For="() => line.ProductId" />
+                            </td>
+                            <td>
+                                <InputText class="form-control" aria-label="@($"Назва товару, рядок {number}")"
+                                           @bind-Value="line.ProductName" />
+                                <ValidationMessage For="() => line.ProductName" />
+                            </td>
+                            <td>
+                                <InputNumber class="form-control" aria-label="@($"Ціна, рядок {number}")" step="0.01"
+                                             @bind-Value="line.UnitPrice" />
+                                <ValidationMessage For="() => line.UnitPrice" />
+                            </td>
+                            <td>
+                                <InputNumber class="form-control" aria-label="@($"Кількість, рядок {number}")"
+                                             @bind-Value="line.Quantity" />
+                                <ValidationMessage For="() => line.Quantity" />
+                            </td>
+                            <td class="text-end text-nowrap pt-3">@Formats.Money(line.LineTotal)</td>
+                            <td>
+                                <button type="button" class="btn btn-outline-danger" title="Прибрати рядок"
+                                        aria-label="@($"Прибрати рядок {number}")" @onclick="() => RemoveLine(line)">✕</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <ValidationMessage For="() => model.Lines" />
+
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+            <button type="button" class="btn btn-outline-secondary" @onclick="AddLine">+ Додати рядок</button>
+            <span class="ms-auto">Попередня сума: <strong>@Formats.Money(model.PreviewTotal)</strong>
+                <span class="text-body-secondary small">(остаточну рахує сервер)</span></span>
+        </div>
+
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="client-validation" @bind="clientValidation" @bind:after="OnClientValidationChanged" />
+            <label class="form-check-label" for="client-validation">
+                Перевіряти на клієнті (DataAnnotations). Вимкніть, щоб надіслати невалідні дані й побачити відповідь 400 від Api.
+            </label>
+        </div>
+
+        <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary" disabled="@saving">
+                @if (saving)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                }
+                @(IsNew ? "Створити" : "Зберегти")
+            </button>
+            <a class="btn btn-outline-secondary" href="orders">Скасувати</a>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+
+    private bool IsNew => string.IsNullOrWhiteSpace(Id);
+
+    private OrderFormModel? model;
+    private string? status;            // стан наявного замовлення: Draft / Confirmed / Cancelled
+    private bool notFound;
+    private string? loadError;
+    private string? loadedFor;         // для якого Id вже завантажено модель
+
+    private bool saving;
+    private bool clientValidation = true;
+    private string? message;
+    private string messageClass = "alert-danger";
+    private IReadOnlyList<string> serverErrors = [];
+    private ServerValidator? serverValidator;
+
+    // Додаткове завдання 4: швидкий перехід /orders/A → /orders/B скасовує завантаження A,
+    // а вихід зі сторінки (Dispose) — і завантаження, і збереження, що ще в дорозі.
+    private CancellationTokenSource? loadCts;
+    private readonly CancellationTokenSource lifetimeCts = new();
+
+    // Не OnInitializedAsync: при переході між /orders/new і /orders/{id} Blazor повторно використовує
+    // той самий екземпляр сторінки й лише змінює параметр Id. OnInitializedAsync тоді не викликається,
+    // а OnParametersSetAsync — так, тому дані завантажуються тут і лише коли Id справді змінився.
+    protected override async Task OnParametersSetAsync()
+    {
+        string key = IsNew ? "" : Id!;
+        if (key == loadedFor)
+            return;
+        loadedFor = key;
+
+        model = null;
+        status = null;
+        notFound = false;
+        loadError = null;
+        message = null;
+        serverErrors = [];
+
+        if (IsNew)
+        {
+            model = new OrderFormModel();
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadCts?.Cancel();
+        loadCts?.Dispose();
+        var cts = loadCts = CancellationTokenSource.CreateLinkedTokenSource(lifetimeCts.Token);
+        string id = Id!;
+        loadError = null;
+
+        try
+        {
+            ApiResult<OrderResponse> result = await Api.FindAsync(id, cts.Token);
+            if (result is { Ok: true, Value: { } order })
+            {
+                model = OrderFormModel.From(order);
+                status = order.Status;
+            }
+            else if (result.IsNotFound)
+            {
+                notFound = true;            // 404 — це стан «немає такого», а не збій
+            }
+            else
+            {
+                loadError = result.Message;
+            }
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // Користувач уже відкрив інше замовлення або пішов зі сторінки.
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (model is null)
+            return;
+
+        saving = true;
+        message = null;
+        serverErrors = [];
+
+        try
+        {
+            SaveOrderRequest request = model.ToRequest();
+            ApiResult<OrderResponse> result = IsNew
+                ? await Api.CreateAsync(request, lifetimeCts.Token)
+                : await Api.UpdateAsync(Id!, request, lifetimeCts.Token);
+
+            if (result is { Ok: true, Value: { } saved })
+            {
+                Navigation.NavigateTo($"orders?saved={Uri.EscapeDataString(saved.Id)}");
+                return;
+            }
+
+            // 400 — помилки біля полів + перелік над формою; 404/409/збій — одне загальне повідомлення.
+            if (result.HasFieldErrors && serverValidator is not null)
+                serverErrors = serverValidator.DisplayErrors(result.Errors!);
+
+            message = result.Message;
+            messageClass = result.IsConflict || result.IsNotFound ? "alert-warning" : "alert-danger";
+        }
+        catch (OperationCanceledException) when (lifetimeCts.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private void AddLine()
+    {
+        model?.Lines.Add(new OrderLineFormModel());
+        serverValidator?.Clear();   // індекси "Lines[i]" у серверних помилках більше не відповідають рядкам
+    }
+
+    private void RemoveLine(OrderLineFormModel line)
+    {
+        model?.Lines.Remove(line);
+        serverValidator?.Clear();
+    }
+
+    private void OnClientValidationChanged()
+    {
+        message = null;
+        serverErrors = [];
+        serverValidator?.Clear();
+    }
+
+    public void Dispose()
+    {
+        lifetimeCts.Cancel();
+        lifetimeCts.Dispose();
+        loadCts?.Dispose();
+    }
+}
